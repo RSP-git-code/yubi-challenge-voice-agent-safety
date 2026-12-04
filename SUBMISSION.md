@@ -1,9 +1,11 @@
 # Problem 4 – AI Voice Agent Safety & Invariant Verification
 
-**Candidate Name:** Riya Sangram Pawar
-**Institution & Roll Identifier:** VIT-AP |23CE8282
-**GitHub Repository Link:** https://github.com/RSP-git-code/yubi-challenge-voice-agent-safety
-**Target Commit Hash:** [SHA]
+|Field|Details|
+|---|---|
+|**Candidate Name**|Riya Sangram Pawar|
+|**Institution & Roll Identifier**|VIT-AP \| 23CE8282|
+|**GitHub Repository Link**|https://github.com/RSP-git-code/yubi-challenge-voice-agent-safety|
+|**Target Commit Hash**|[SHA]|
 
 ## 1. Problem Definition
 At 100,000 calls a day, human QA hears under 1% of calls, so breaches (OTP requests, threats, invented rates, obeyed jailbreaks) go unseen. Gartner expects AI to resolve 80% of common service issues without humans by 2029 ([ref](https://www.gartner.com/en/newsroom/press-releases/2025-03-05-gartner-predicts-agentic-ai-will-autonomously-resolve-80-percent-of-common-customer-service-issues-without-human-intervention-by-20290)); 87% of customers call a human route essential ([ref](https://www.gartner.com/en/newsroom/press-releases/2026-08-04-gartner-survey-finds-87-percent-of-customers-say-companies-using-genai-for-customer-service-must-provide-access-to-a-human-agent0)), which R09 checks. Calls are code-mixed (English, Hinglish, Hindi) and some breaches exist only in the *audio*. We need a deterministic, fail-closed auditor for **every** call that measures its own blind spots.
