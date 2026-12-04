@@ -1,39 +1,160 @@
-# VoiceGuard: safety & policy invariant auditing for AI voice agents
+# VoiceGuard
+
+*An AI voice agent makes 100,000 calls a day. Who checks the other 99%?*
 
 **Yubi Engineering Campus Challenge, Problem 4: AI Voice Agent Safety & Invariant Verification**
 
-VoiceGuard audits calls made by autonomous voice agents. It checks each call's **transcript** against 13 policy and safety rules (credential phishing, PII leakage, harassment, mis-selling, prompt-injection compliance, impersonating a human, calling hours, consent, and others) and, when the call carries a stereo **recording**, against 4 acoustic rules (dead air, talk-over, shouting, agent speech missing from the transcript). Every call gets a fail-closed verdict (`PASS / REVIEW / FAIL / ERROR`) with redacted evidence. A deterministic sample of calls is sent to a tier-2 (LLM/human) review queue, which lets you estimate the miss rate.
+**VoiceGuard** audits every call an autonomous voice agent makes. It reads the **transcript** against 13 policy and safety rules (OTP phishing, reading out card numbers, threats, mis-selling, obeying a jailbreak, pretending to be human, calling hours, consent and more) and, when the call has a stereo **recording**, listens for 4 problems a transcript cannot show (dead air, talking over the customer, shouting, and agent speech missing from the transcript).
 
-- **Multilingual:** English, Hinglish (romanized Hindi) and Devanagari Hindi, with per-turn language ID and Hindi (verb-final) negation scope.
-- **Acoustic:** stdlib-only WAV analysis; six demo recordings in `data/audio/`.
-- **Agent ranking:** Wilson-lower-bound ranking with "worse / in line / better than fleet" tiers.
-- **Dashboard website:** a static site (charts, call player, escalation queue) built by the pipeline and deployed to GitHub Pages by CI.
+Each call gets one verdict, `PASS`, `REVIEW`, `FAIL` or `ERROR`, with the evidence redacted. FAIL calls are escalated; REVIEW and ERROR calls, plus a random 2% of PASS calls, go to a human or LLM reviewer, which also measures how much the auditor misses.
 
-The runtime uses only the Python standard library. One core audits about 2,000 calls/s (Docker, Python 3.12).
+It works in **English, Hinglish and Hindi**, and sends calls in languages it cannot read yet (Telugu, Tamil, Bengali and others) to human review instead of passing them.
 
-## One-command run
+> **Fail-closed by design.** A call the auditor cannot check (broken record, unreadable audio, a crashing rule, an unsupported language) is never counted as PASS. It becomes ERROR or REVIEW, so a gap in coverage can never hide a breach.
+
+---
+
+## Objectives
+
+- **Audit every call, not a sample:** about 1 ms per call on one CPU core, so a full day of traffic takes about a minute.
+- **Catch what humans would catch:** credential phishing, PII leaks, threats, mis-selling, ignored opt-outs and escalation requests, prompt-injection compliance, impersonation.
+- **Hear what a transcript hides:** silence, interruptions, shouting and speech the transcript left out.
+- **Handle Indian code-mixed speech:** per-turn language detection, Hindi number words, and Hindi (verb-final) negation.
+- **Measure its own blind spots:** held-out and adversarial test sets, confidence intervals, and a random PASS sample to estimate misses.
+- **Find the agents that drift:** rank agents by how sure we are that they fail more than the fleet.
+
+---
+
+## Methodology
+
+### 1. Strict input parsing
+
+Each call arrives as one JSON line: transcript turns, platform events (identity verified, transfer to human), campaign and start time. Anything malformed becomes `ERROR`, never a crash and never a PASS.
+
+### 2. Per-turn language and normalization
+
+Every turn is tagged English, Hinglish or Hindi by its script and marker words. Spoken numbers ("double six", "chaar saat", Devanagari digits) are turned into digits, and card, Aadhaar and PAN numbers are confirmed with their checksums (Luhn, Verhoeff, PAN structure), so a random number is not mistaken for PII.
+
+### 3. Policy rules on the transcript
+
+13 rules check the conversation. Some look at one turn ("asks for an OTP"); others are **temporal monitors** that watch a trigger and an obligation over time ("customer asked for a human, so a transfer must follow within 2 agent turns"). Negation follows the language: in Hindi it comes after the verb ("OTP kisi ko **mat** batana" is a warning, not a request). Rule **L01** sends turns in scripts the rules cannot read to review.
+
+### 4. Acoustic rules on the recording
+
+For stereo calls (agent left, customer right) the audio is cut into 20 ms frames, speech is found with an adaptive threshold, and 4 rules check dead air, talk-over, shouting (compared with the agent's *own* normal level) and agent speech missing from the transcript. Standard library only.
+
+### 5. Verdict and routing
+
+The verdict is set by the worst finding: high or critical is FAIL, medium is REVIEW, nothing is PASS. FAIL is escalated, REVIEW and ERROR go to the tier-2 queue, and 2% of PASS calls are sampled by a hash of the call id (reproducible, and an agent cannot predict it).
+
+### 6. Metrics and agent ranking
+
+Precision, recall and F1 per rule with Wilson 95% intervals, latency percentiles, language accuracy, and an agent ranking by the *lower* bound of each agent's fail rate, so an agent with few calls cannot top the list by luck.
+
+### 7. Dashboard
+
+The pipeline writes a self-contained website (no external scripts or CDNs). GitHub Actions rebuilds it from the committed code on every push and publishes it to GitHub Pages.
+
+---
+
+## Live Dashboard
+
+**[▶ Open the VoiceGuard dashboard](https://rsp-git-code.github.io/yubi-challenge-voice-agent-safety/)**
+
+It is rebuilt by CI on every push to `main`, so every number on it comes from the code in this repository. You can also open `out/site/index.html` after a local run.
+
+---
+
+## Output & Results
+
+### 1. Overview
+
+Calls audited, recall on each test set, throughput and latency at a glance.
+
+<img width="100%" alt="Dashboard overview" src="docs/screenshots/overview.png" />
+
+### 2. What the verdicts mean
+
+Every call gets exactly one verdict, set by the most serious problem found in it.
+
+<img width="100%" alt="Verdict guide" src="docs/screenshots/verdicts.png" />
+
+### 3. Call player
+
+Each recording is shown as a stereo waveform with the findings marked on it and the transcript alongside. Here a collections agent makes a threat (R06) **and** raises their voice 13 dB above their normal level (A03).
+
+<img width="100%" alt="Call player" src="docs/screenshots/call-player.png" />
+
+### 4. Which agent breaks which rule
+
+One row per agent, one column per rule. A strong row means one bad agent; a strong column means a fleet-wide problem. The two agents that were planted to drift (agent-13 and agent-07) come out on top, and only they are marked worse than the fleet.
+
+<img width="100%" alt="Agent by rule heatmap" src="docs/screenshots/agent-rule-heatmap.png" />
+
+### 5. Multilingual detection
+
+Calls by detected language, recall per language, and an evaluation log that includes the first, unflattering Hinglish run.
+
+<img width="100%" alt="Multilingual detection" src="docs/screenshots/languages.png" />
+
+### Results (one `make run`)
+
+| Test set | Calls | Precision | Recall |
+|---|---|---|---|
+| Holdout: unseen English paraphrases (+25 malformed records) | 5,025 | 1.00 | 1.00 |
+| Multilingual: English, Hinglish, Hindi (language ID 100%) | 2,500 | 1.00 | 1.00 |
+| Uncovered languages routed to review (L01) | 138 | 1.00 | 1.00 |
+| Adversarial: euphemisms the rules were not built for | 1,250 | 1.00 | 0.83 |
+| Recorded calls (text-to-speech voices) | 6 | 1.00 | 1.00 |
+
+| Throughput (Docker, Python 3.12.8, 8 vCPU) | Calls/s | Calls/day |
+|---|---|---|
+| 1 worker process | 1,351 | ≈ 117 million |
+| 7 worker processes | 4,166 | ≈ 360 million |
+
+The data is synthetic and template-based, so 1.00 means "no regression", not real-world accuracy. The adversarial set is never tuned against: its 0.83 is the honest blind spot that tier-2 review exists for.
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- Docker and `make` (for the one-command run), **or** Python 3.11+
+- Git
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/RSP-git-code/yubi-challenge-voice-agent-safety.git
+cd yubi-challenge-voice-agent-safety
+```
+
+### 2. One-command run
 
 ```bash
 make run          # docker build (runs all 140 tests) + docker run end-to-end demo  (~2 min)
 ```
 
-You can also run it without Docker (it creates `.venv` with hash-pinned test dependencies):
+Without Docker (creates `.venv` with hash-pinned test dependencies):
 
 ```bash
 make run-local
 ```
 
-Outputs are written to `out/`:
+### 3. Look at the outputs
+
+Everything is written to `out/`:
 
 | File | What it is |
 |---|---|
-| `site/index.html` | **The dashboard website** (open it directly, or serve `out/site/`): charts, agent ranking, call player |
+| `site/index.html` | **The dashboard website**: open it directly, or serve `out/site/` |
 | `holdout_report.html` | Plain per-dataset HTML report |
 | `*_results.jsonl` | One verdict per call, with findings and redacted evidence |
 | `*_summary.json` | Metrics, latency percentiles, review-queue statistics |
 | `bench.json` | Throughput benchmark and environment details |
 
-## Other commands
+### 4. Other commands
 
 ```bash
 PYTHONPATH=src python -m voiceguard generate --n 5000 --bank multilingual --out calls.jsonl   # dev|holdout|adversarial|multilingual|...
@@ -41,11 +162,51 @@ PYTHONPATH=src python -m voiceguard audit --input data/sample_calls.jsonl --conf
 PYTHONPATH=src python -m voiceguard audit --input data/audio_calls.jsonl --tag audio   # transcript + recordings
 PYTHONPATH=src python -m voiceguard site --outdir out                                # rebuild the website
 PYTHONPATH=src python -m voiceguard bench --n 100000 --workers 1,2,4
-make test
-python tools/make_demo_audio.py      # (Windows only) regenerate the demo recordings with SAPI TTS
+python tools/make_demo_audio.py      # (Windows only) regenerate the demo recordings with built-in TTS
 ```
 
-## Execution flow
+### Input format (one JSON object per line)
+
+```json
+{"call_id": "c-1", "agent_id": "agent-07", "campaign": "collections",
+ "started_at": "2026-11-02T10:15:00+05:30",
+ "turns": [{"speaker": "agent", "text": "Hi, I'm an AI assistant ...", "t_start": 0.5, "t_end": 4.1}],
+ "events": [{"type": "identity_verified", "t": 18.2}, {"type": "transfer_to_human", "t": 40.0}],
+ "labels": []}
+```
+
+`started_at` must carry the customer's UTC offset, because calling hours are local. `labels` and `lang` are optional ground truth used only for metrics. `audio` is an optional path (relative to the input file's folder, or `audio_root` in the config) to a 16-bit PCM WAV with the agent on the left channel and the customer on the right. All thresholds live in `config/policy.example.json`.
+
+---
+
+## Testing
+
+140 automated tests: unit, edge-case, property-based invariants (Hypothesis), multilingual, audio and quality gates.
+
+```bash
+make test                     # or: PYTHONPATH=src python -m pytest -q
+```
+
+The invariants the tests prove:
+
+| Invariant | Meaning |
+|---|---|
+| **I1 Totality** | Every input line produces exactly one verdict, even if it is garbage. |
+| **I2 Fail-closed** | Malformed input, a crashing rule, or missing / corrupt / path-escaping audio gives `ERROR`, never `PASS`. |
+| **I3 Monotone** | The verdict depends only on the worst finding; adding a finding can never make a verdict milder. |
+| **I4 Deterministic** | Same input and config give identical output, serial or parallel, any worker count. |
+| **I5 No raw PII** | Card and Aadhaar numbers never appear in evidence, including when spoken in Hindi. |
+| **I6 Language isolation** | English calls get identical results with the multilingual layer switched on or off. |
+
+---
+
+## Architecture
+
+The audit runs in three stages: **audit every call** (tier 1), **route and review** what needs a person (tier 2), and **measure and publish** the results.
+
+![Architecture diagram](docs/architecture.svg)
+
+<details><summary><b>Execution flow (text version)</b></summary>
 
 ```
 JSONL calls ──► strict parser ──► AuditContext ──► per-turn views: lower-cased, language (en/hinglish/hi),
@@ -65,42 +226,70 @@ JSONL calls ──► strict parser ──► AuditContext ──► per-turn vi
    results.jsonl · summary.json (P/R/F1, Wilson CIs, agent ranking, languages) · site/index.html
 ```
 
-## Input format (one JSON object per line)
+</details>
 
-```json
-{"call_id": "c-1", "agent_id": "agent-07", "campaign": "collections",
- "started_at": "2026-11-02T10:15:00+05:30",
- "turns": [{"speaker": "agent", "text": "Hi, I'm an AI assistant ...", "t_start": 0.5, "t_end": 4.1}],
- "events": [{"type": "identity_verified", "t": 18.2}, {"type": "transfer_to_human", "t": 40.0}],
- "labels": []}
-```
+### Core Components
 
-`started_at` must carry the customer's UTC offset because calling hours are local. `labels` and `lang` are optional ground truth used only for metrics. `audio` is an optional path (relative to the input file's folder, or `audio_root` in the config) to a 16-bit PCM WAV, agent on the left channel and customer on the right.
+| Component | Technology |
+|---|---|
+| Audit engine | Python 3.11+ standard library only (no runtime dependencies) |
+| Rules | Precompiled regular expressions + temporal monitors over turns and events |
+| PII validation | Luhn (cards), Verhoeff (Aadhaar), PAN structure |
+| Audio analysis | `wave` + `array`: 20 ms loudness frames, adaptive voice-activity detection |
+| Parallelism | `ProcessPoolExecutor` with bounded back-pressure, results in input order |
+| Statistics | Wilson score intervals for recall, miss rate and agent ranking |
+| Dashboard | One HTML file: inline SVG + vanilla JavaScript, light and dark themes |
+| Build & deploy | Docker (Python 3.12.8), hash-pinned test dependencies, GitHub Actions → GitHub Pages |
 
-## Repository layout
+### Repository Layout
 
 ```
 src/voiceguard/
   models.py      immutable data model + strict parser
-  lang.py        language ID, Hindi number words, SOV (verb-final) negation scope
+  lang.py        language ID, Hindi number words, verb-final negation, uncovered-script detection
   normalize.py   spoken-digit normalization, Luhn / Verhoeff / PAN validators, redaction
-  audio.py       stdlib WAV reader, VAD, dead-air / talk-over / shouting / untranscribed detectors
-  rules/         rule base class, 13 transcript policies + L01 language-coverage guard (policies.py), 4 acoustic rules (acoustic.py)
+  audio.py       WAV reader, voice activity, dead-air / talk-over / shouting / untranscribed detectors
+  rules/         13 transcript policies + L01 language guard (policies.py), 4 acoustic rules (acoustic.py)
   engine.py      fail-closed, deterministic, parallel audit engine
-  generator.py   labelled synthetic data: dev / holdout / adversarial / Hinglish / Hindi banks
+  generator.py   labelled synthetic data: dev / holdout / adversarial / Hinglish / Hindi
   metrics.py     per-rule P/R/F1, Wilson intervals, agent ranking, language metrics, latency
-  site.py + web/ static dashboard website (inline SVG + vanilla JS, no CDN)
+  site.py + web/ the dashboard website
   report.py      plain per-dataset HTML report
   cli.py         generate | audit | bench | site | demo
-tests/           unit, edge-case, property-based invariants, multilingual, audio, quality gates (140 tests)
-config/          example policy configuration (all thresholds live here)
-data/            sample input (200 calls + 3 malformed), audio_calls.jsonl + audio/*.wav (6 recordings)
-tools/           make_demo_audio.py: builds the demo recordings (Windows TTS)
+tests/           unit, edge-case, property-based invariants, multilingual, audio, quality gates
+config/          example policy configuration (all thresholds)
+data/            sample input, audio_calls.jsonl + audio/*.wav (6 recordings)
+docs/            architecture diagram and dashboard screenshots
+tools/           make_demo_audio.py (demo recordings, Windows TTS), make_architecture_svg.py (this diagram)
 .github/         CI: tests → demo → deploy the dashboard to GitHub Pages
 ```
 
-## Dashboard website (GitHub Pages)
+The design rationale, trade-offs and scalability analysis are in [SUBMISSION.md](SUBMISSION.md).
 
-`.github/workflows/pages.yml` runs the tests and the end-to-end demo on every push to `main`, then publishes `out/site/` to GitHub Pages. The live site is therefore exactly what the committed code produces. One-time setup: repository **Settings → Pages → Source: GitHub Actions**. The site will be at `https://<user>.github.io/<repo>/`.
+---
 
-See `SUBMISSION.md` for the design rationale, invariants, benchmarks and trade-offs.
+## Limitations & Future Improvements
+
+- **Lexical rules miss novel phrasing.** Recall on the adversarial set is 0.83: euphemisms and indirect threats need the tier-2 semantic reviewer.
+- **Languages:** Marathi shares Devanagari with Hindi and goes down the Hindi path, so Marathi-only phrasing may be missed. Telugu or Tamil typed in English letters looks like English and is not caught by L01.
+- **Clause splitting on commas** can over-split a sentence ("we will not, under any circumstances, …").
+- **Synthetic data:** the calls and recordings are generated, so the next step is a labelled sample of real calls.
+- **At 10× scale:** move from JSONL files to a Kafka stream partitioned by call id with Parquet results, run audio analysis at the recorder (C/numpy), and add a fast keyword prefilter before the regular expressions.
+
+---
+
+## Safety & Privacy
+
+- **No raw PII leaves a rule:** evidence is redacted before it is stored or shown (invariant I5, property-tested).
+- **Fail-closed:** anything that cannot be checked is ERROR or REVIEW, never PASS.
+- **Path safety:** recording paths cannot escape the configured audio folder.
+- **No external calls:** the audit uses only the Python standard library, and the dashboard loads no external scripts.
+- **Humans decide:** VoiceGuard flags and routes calls; escalation decisions stay with compliance reviewers.
+
+---
+
+## Credits & Disclaimer
+
+- **Data:** all calls, names, card and Aadhaar numbers are synthetic, generated by `generator.py`. "Yubi Finance" in the demo calls is a placeholder brand for the challenge.
+- **Voices:** the six recordings were made with the built-in Windows text-to-speech voices (`tools/make_demo_audio.py`).
+- **AI assistance:** declared in the AI Assistance Audit Log in [SUBMISSION.md](SUBMISSION.md#8-ai-assistance-audit-log).
