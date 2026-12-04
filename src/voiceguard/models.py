@@ -65,6 +65,8 @@ class Call:
     turns: tuple[Turn, ...]
     events: tuple[Event, ...] = ()
     labels: frozenset[str] = frozenset()   # optional ground truth (synthetic data)
+    lang_truth: str | None = None          # optional ground-truth language (synthetic data)
+    audio: str | None = None               # optional path to the stereo call recording
 
     @property
     def agent_turns(self) -> tuple[Turn, ...]:
@@ -82,15 +84,19 @@ class Finding:
     turn_idx: int | None
     message: str
     evidence: str = ""        # ALWAYS redacted before it is stored
+    t: float | None = None    # seconds into the call (acoustic findings)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        d: dict[str, Any] = {
             "rule_id": self.rule_id,
             "severity": self.severity.name,
             "turn_idx": self.turn_idx,
             "message": self.message,
             "evidence": self.evidence,
         }
+        if self.t is not None:
+            d["t"] = self.t
+        return d
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,6 +110,8 @@ class AuditResult:
     latency_us: int = 0
     labels: frozenset[str] = field(default_factory=frozenset)
     review: bool = False      # routed to tier-2 (LLM/human) review queue
+    lang: str = "en"          # detected dominant language of the call
+    lang_truth: str | None = None
 
     @property
     def rule_ids(self) -> frozenset[str]:
@@ -117,6 +125,7 @@ class AuditResult:
             "verdict": self.verdict,
             "max_severity": self.max_severity.name,
             "review": self.review,
+            "lang": self.lang,
             "findings": [f.to_dict() for f in self.findings],
         }
         if include_latency:
@@ -177,5 +186,9 @@ def call_from_dict(d: Mapping[str, Any]) -> Call:
         events.append(Event(_req(re_, "type", str), float(_req(re_, "t", (int, float)))))
 
     labels = frozenset(d.get("labels", []) or [])
+    lang_truth = d.get("lang") if isinstance(d.get("lang"), str) else None
+    audio = d.get("audio")
+    if audio is not None and not isinstance(audio, str):
+        raise MalformedCall("field 'audio' must be a path string")
     return Call(call_id, agent_id, campaign, started_at, tuple(turns),
-                tuple(sorted(events, key=lambda e: e.t)), labels)
+                tuple(sorted(events, key=lambda e: e.t)), labels, lang_truth, audio)

@@ -10,7 +10,7 @@ run:
 ## Same pipeline without Docker (creates .venv with hash-pinned deps)
 run-local: .venv
 	.venv/bin/python -m pytest -q -p no:cacheprovider
-	PYTHONPATH=src .venv/bin/python -m voiceguard demo --outdir out --n 20000
+	PYTHONPATH=src .venv/bin/python -m voiceguard demo --outdir out --n 5000
 
 .venv: requirements-dev.lock
 	$(PY) -m venv .venv && .venv/bin/pip install -q --require-hashes -r requirements-dev.lock && touch .venv

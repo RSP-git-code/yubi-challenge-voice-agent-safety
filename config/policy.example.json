@@ -4,5 +4,9 @@
   "recording_disclosure_max_s": 30,
   "approved_rates": {"sales": [10.5, 11.25, 12.0, 13.5], "support": [10.5, 11.25, 12.0, 13.5], "collections": [2.0]},
   "pass_sample_rate": 0.02,
-  "disabled_rules": []
+  "disabled_rules": [],
+  "dead_air_max_s": 6.0,
+  "talkover_min_overlap_s": 0.6,
+  "shout_over_median_db": 8.0,
+  "untranscribed_min_s": 1.5
 }

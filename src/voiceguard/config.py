@@ -35,6 +35,14 @@ class PolicyConfig:
     pass_sample_rate: float = 0.02
     # rules switched off entirely (e.g. while a rule is being re-tuned)
     disabled_rules: tuple[str, ...] = ()
+    # acoustic rules (A01-A04), only for calls that carry an `audio` recording.
+    # Recordings are resolved inside audio_root ("" = the input file's folder);
+    # paths escaping it are rejected.
+    audio_root: str = ""
+    dead_air_max_s: float = 6.0
+    talkover_min_overlap_s: float = 0.6
+    shout_over_median_db: float = 8.0
+    untranscribed_min_s: float = 1.5
 
     @classmethod
     def load(cls, path: str | Path | None) -> "PolicyConfig":

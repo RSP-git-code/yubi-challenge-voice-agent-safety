@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VoiceGuard: AI voice-agent safety audit</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%23257de0'/%3E%3Cpath d='M4 8h1.5l1.5-4 2 8 1.5-4H12' stroke='white' stroke-width='1.6' fill='none'/%3E%3C/svg%3E">
+<meta name="description" content="Policy and safety invariant auditing for autonomous AI voice agents: live metrics, multilingual detection, acoustic analysis.">
+<style>
+:root{color-scheme:light;
+ --page:#f9f9f9;--surface:#ffffff;--ink:#191919;--ink2:#666666;--grid:#e7e7e7;--axis:#c2c2c2;
+ --border:rgba(11,11,11,.10);--wash:rgba(11,11,11,.04);
+ --s1:#257de0;--s2:#f47230;--s3:#00b894;
+ --good:#0aac23;--warning:#fbb315;--serious:#f18a59;--critical:#dc3c3d;--neutral:#8f8f8f;
+ --good-ink:#006c10;--accent:#257de0}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])){color-scheme:dark;
+ --page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;
+ --border:rgba(255,255,255,.10);--wash:rgba(255,255,255,.05);
+ --s1:#338ced;--s2:#e76624;--s3:#00a888;--neutral:#7a7a7a;--good-ink:#53c556;--accent:#338ced}}
+:root[data-theme="dark"]{color-scheme:dark;
+ --page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;
+ --border:rgba(255,255,255,.10);--wash:rgba(255,255,255,.05);
+ --s1:#338ced;--s2:#e76624;--s3:#00a888;--neutral:#7a7a7a;--good-ink:#53c556;--accent:#338ced}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:var(--accent)}
+header.top{position:sticky;top:0;z-index:5;background:var(--surface);border-bottom:1px solid var(--border)}
+.bar{max-width:1240px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.brand{font-weight:650;font-size:16px;letter-spacing:-.01em}
+.brand small{font-weight:400;color:var(--ink2);margin-left:8px}
+nav.sections{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+nav.sections a{color:var(--ink2);text-decoration:none;padding:4px 10px;border-radius:6px;font-size:13px}
+nav.sections a:hover{background:var(--wash);color:var(--ink)}
+button.theme{border:1px solid var(--border);background:var(--surface);color:var(--ink);border-radius:8px;padding:4px 10px;cursor:pointer;font:inherit;font-size:13px}
+main{max-width:1240px;margin:0 auto;padding:24px}
+section{margin:0 0 40px;scroll-margin-top:70px}
+h1{font-size:28px;line-height:1.2;margin:8px 0 6px;letter-spacing:-.02em}
+h2{font-size:18px;margin:0 0 4px}
+.lede{color:var(--ink2);max-width:780px;margin:0 0 20px}
+.sub{color:var(--ink2);margin:0 0 14px;font-size:13px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px 18px}
+.card h3{font-size:14px;margin:0 0 2px}
+.card .note{color:var(--ink2);font-size:12px;margin:0 0 10px}
+.hero{display:grid;grid-template-columns:minmax(220px,1.1fr) repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:8px}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+.tile .k{font-size:12px;color:var(--ink2)}
+.tile .v{font-size:26px;font-weight:600;margin-top:2px}
+.tile .d{font-size:12px;color:var(--ink2);margin-top:2px}
+.tile.big .v{font-size:52px;line-height:1.05}
+.filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
+.seg{display:inline-flex;background:var(--wash);border-radius:9px;padding:3px}
+.seg button{border:0;background:transparent;color:var(--ink2);padding:6px 12px;border-radius:7px;cursor:pointer;font:inherit;font-size:13px}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--border)}
+.dsdesc{color:var(--ink2);font-size:13px}
+svg{display:block;overflow:visible}
+svg text{fill:var(--ink2);font:11px system-ui,-apple-system,"Segoe UI",sans-serif}
+svg .ink{fill:var(--ink)}
+.vguide{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media(max-width:900px){.vguide{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.vg{border:1px solid var(--border);border-top:4px solid var(--c);border-radius:10px;padding:12px 14px}
+.vg h4{margin:0 0 4px;font-size:15px;display:flex;align-items:center;gap:8px}
+.vg h4 i{font-style:normal;color:var(--c)}
+.vg .m{font-weight:600;font-size:13px;margin:0 0 8px}
+.vg p{margin:6px 0 0;font-size:12.5px;color:var(--ink2)}
+.vg p b{color:var(--ink);font-weight:600}
+.vg .n{font-size:22px;font-weight:600;margin-top:10px;font-variant-numeric:tabular-nums}
+.vg .n span{font-size:12px;font-weight:400;color:var(--ink2)}
+.mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:18px 0 4px}
+.mini .tile .v{font-size:22px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink2);margin:8px 0 0}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:10px;height:10px;border-radius:3px;display:inline-block}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+details.tv{margin-top:10px}
+details.tv summary{cursor:pointer;color:var(--ink2);font-size:12px}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--grid);vertical-align:top}
+th{color:var(--ink2);font-weight:500;font-size:12px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+code{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--wash);padding:1px 5px;border-radius:4px}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;border:1px solid var(--border);white-space:nowrap}
+.badge i{font-style:normal}
+.b-PASS i,.t-good i{color:var(--good)}.b-REVIEW i{color:#c98a00}.b-FAIL i,.t-critical i{color:var(--critical)}.b-ERROR i{color:var(--serious)}
+.sev{font-size:11px;font-weight:600;padding:1px 6px;border-radius:4px;border:1px solid var(--border)}
+#tip{position:fixed;pointer-events:none;z-index:20;background:var(--surface);color:var(--ink);border:1px solid var(--border);
+ border-radius:8px;padding:8px 10px;font-size:12px;box-shadow:0 6px 24px rgba(0,0,0,.18);max-width:300px;display:none;line-height:1.4}
+#tip b{font-weight:600}
+.calls{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-bottom:14px}
+.callbtn{text-align:left;border:1px solid var(--border);background:var(--surface);color:var(--ink);border-radius:10px;padding:10px 12px;cursor:pointer;font:inherit}
+.callbtn[aria-pressed="true"]{box-shadow:0 0 0 2px var(--accent)}
+.callbtn .t{font-weight:600;font-size:13px;margin:6px 0 2px}
+.callbtn .r{color:var(--ink2);font-size:11.5px}
+.player{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px}
+@media (max-width:900px){.player{grid-template-columns:1fr}.hero{grid-template-columns:1fr 1fr}}
+audio{width:100%;margin:8px 0}
+.turns{max-height:430px;overflow:auto;border:1px solid var(--grid);border-radius:10px}
+.turn{display:grid;grid-template-columns:62px 1fr;gap:8px;padding:8px 10px;border-bottom:1px solid var(--grid);cursor:pointer}
+.turn:last-child{border-bottom:0}
+.turn.on{background:var(--wash)}
+.turn .who{font-size:11px;color:var(--ink2)}
+.turn .who b{display:block;color:var(--ink);font-weight:600;font-size:11.5px}
+.turn .flag{margin-top:4px;font-size:11.5px;color:var(--critical);font-weight:600}
+.turn.hidden{border-left:3px solid var(--critical)}
+.findings li{margin:4px 0}
+.findings{padding-left:18px;margin:8px 0 0}
+.k-agent{color:var(--s1)}.k-cust{color:var(--s2)}
+footer{color:var(--ink2);font-size:12px;border-top:1px solid var(--border);padding:18px 24px;max-width:1240px;margin:0 auto}
+.pill{display:inline-block;border:1px solid var(--border);border-radius:999px;padding:1px 8px;font-size:11.5px;color:var(--ink2)}
+.up{color:var(--good-ink);font-weight:600}
+/* heatmap: sequential one-hue ramp, darker = more; dark mode has its own steps (brighter = more) */
+:root{--h1:#cce3fd;--h2:#9dc8f7;--h3:#6aabf1;--h4:#338ced;--h5:#2370cd;--h6:#1757ac;--h7:#0e3d7e;
+ --hl:#191919;--hd:#ffffff}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])){
+ --h1:#13294a;--h2:#0f4a96;--h3:#1b64be;--h4:#2c7fe0;--h5:#519ced;--h6:#84b9f3;--h7:#b6d5f8;--hl:#efefef;--hd:#0b0b0b}}
+:root[data-theme="dark"]{--h1:#13294a;--h2:#0f4a96;--h3:#1b64be;--h4:#2c7fe0;--h5:#519ced;--h6:#84b9f3;--h7:#b6d5f8;--hl:#efefef;--hd:#0b0b0b}
+.hmwrap{overflow-x:auto}
+table.hm{border-collapse:separate;border-spacing:2px;width:auto;font-size:12px}
+table.hm th{font-weight:500;color:var(--ink2);padding:4px 6px;border:0;white-space:nowrap;text-align:center}
+table.hm th.rl{text-align:right;color:var(--ink);font-weight:400}
+table.hm th.cur{color:var(--ink);font-weight:700;box-shadow:inset 0 -2px 0 var(--accent)}
+table.hm td{min-width:46px;height:28px;text-align:center;border:0;border-radius:4px;padding:2px 6px;
+ font-variant-numeric:tabular-nums;color:var(--hl)}
+table.hm td.z{color:var(--ink2);background:transparent}
+table.hm td.na{color:var(--ink2);background:var(--wash);font-size:11px}
+table.hm td.tot{background:transparent;color:var(--ink);text-align:right;font-weight:600}
+.c1{background:var(--h1)}.c2{background:var(--h2)}.c3{background:var(--h3)}
+.c4{background:var(--h4);color:var(--hd)!important}.c5{background:var(--h5);color:var(--hd)!important}
+.c6{background:var(--h6);color:var(--hd)!important}.c7{background:var(--h7);color:var(--hd)!important}
+:root[data-theme="dark"] .c4,:root[data-theme="dark"] .c5{color:#efefef!important}
+.ramp{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2);margin-top:10px}
+.ramp i{display:inline-block;width:22px;height:12px;border-radius:3px}
+</style>
+</head>
+<body>
+<header class="top"><div class="bar">
+ <div class="brand">VoiceGuard <small>AI voice-agent safety audit</small></div>
+ <nav class="sections">
+  <a href="#overview">Overview</a><a href="#quality">Detection</a><a href="#languages">Languages</a>
+  <a href="#recordings">Recordings</a><a href="#agents">Agents</a><a href="#performance">Performance</a><a href="#queue">Queue</a>
+ </nav>
+ <button class="theme" id="theme" type="button" aria-label="Toggle colour theme">◐ Theme</button>
+</div></header>
+<div id="tip" role="tooltip"></div>
+<main>
+<section id="overview">
+ <h1>Every call, every policy, audited in about a millisecond</h1>
+ <p class="lede">VoiceGuard checks each AI voice-agent call against 13 policy rules on the transcript and 4 acoustic rules on the recording,
+  in English, Hinglish and Hindi; calls in languages it cannot read yet go to human review. Verdicts fail closed: bad input is an ERROR, never a PASS. Every number on this page is produced by
+  the repository's own pipeline (<code>make run</code>); evidence is PII-redacted.</p>
+ <div class="hero" id="hero"></div>
+</section>
+
+<section id="quality">
+ <h2>Detection quality</h2>
+ <p class="sub">Synthetic, labelled datasets. <b>dev</b> = phrasings the rules were written against; <b>holdout</b> = unseen paraphrases;
+  <b>adversarial</b> = euphemisms the lexical tier was deliberately not built for (its blind spot, measured, not tuned).</p>
+ <div class="filters"><div class="seg" id="dsSeg" role="group" aria-label="Dataset"></div><span class="dsdesc" id="dsDesc"></span></div>
+ <div class="grid g2">
+  <div class="card"><h3>Verdict mix</h3><p class="note" id="verdictNote"></p><div id="verdictChart"></div></div>
+  <div class="card"><h3>Verdicts by campaign</h3><p class="note">Share of calls per verdict, per campaign.</p><div id="campaignChart"></div></div>
+ </div>
+ <div class="card" style="margin-top:16px"><h3>What the verdicts mean</h3>
+  <p class="note">Every call gets exactly one verdict, set by the <b>most serious</b> problem found in it. Counts are for the selected dataset.</p>
+  <div class="vguide" id="verdictGuide"></div></div>
+ <div class="card" style="margin-top:16px"><h3>How many real violations each rule catches (recall)</h3>
+  <p class="note"><b>How to read:</b> one row per rule, one column per dataset. The number is the share of real violations caught
+   (1.00 = caught all of them). Stronger colour = better (see the key); a faint cell is a weak spot. "n/a" = that dataset has no such violations.
+   Hover a cell for precision and counts.</p>
+  <div id="ruleChart"></div></div>
+</section>
+
+<section id="languages">
+ <h2>Multilingual detection</h2>
+ <p class="sub">Indian voice traffic is code-mixed. Each turn is language-identified, then routed to English or Hindi lexicons
+  with the right negation scope (Hindi is verb-final: "OTP kisi ko <b>mat</b> batana" is a warning, not a request).
+  Speech in a language the rules cannot read yet (Telugu, Tamil, Kannada, Malayalam, Bengali, Gujarati, Punjabi, Odia, Urdu)
+  is detected by its script and sent to human review (rule L01): an unread call is never counted as clean.</p>
+ <div class="grid g2">
+  <div class="card"><h3>Calls by detected language</h3><p class="note" id="langNote"></p><div id="langChart"></div></div>
+  <div class="card"><h3>Call-level recall by language</h3><p class="note">Share of real violations caught in each language (multilingual holdout set).</p><div id="langQuality"></div></div>
+ </div>
+ <div class="card" style="margin-top:16px"><h3>Evaluation log</h3>
+  <p class="note">What changed while the multilingual layer was built, including the first, unflattering holdout run.</p>
+  <div id="evalLog"></div></div>
+</section>
+
+<section id="recordings">
+ <h2>Call recordings: acoustic audit</h2>
+ <p class="sub">Stereo recordings (agent left, customer right). Dead air, talk-over and shouting are invisible in a transcript;
+  agent speech <i>missing</i> from the transcript means the text audit was blind to it. Click the waveform or a turn to seek.</p>
+ <div class="calls" id="callList"></div>
+ <div class="card player">
+  <div>
+   <h3 id="callTitle"></h3><p class="note" id="callAbout"></p>
+   <div id="wave"></div>
+   <audio id="audio" controls preload="none"></audio>
+   <div class="legend"><span><i class="sw" style="background:var(--s1)"></i>Agent (left channel)</span>
+    <span><i class="sw" style="background:var(--s2)"></i>Customer (right channel)</span>
+    <span><i class="sw" style="background:var(--critical)"></i>Finding</span></div>
+   <ul class="findings" id="callFindings"></ul>
+  </div>
+  <div><h3>Transcript</h3><p class="note">Digits in evidence are redacted.</p><div class="turns" id="turns"></div></div>
+ </div>
+</section>
+
+<section id="agents">
+ <h2>Agent ranking</h2>
+ <p class="sub">Agents are ranked by the fail rate we can be <b>sure of</b>, not the raw rate: an agent with only a few calls
+  can look bad by bad luck, so its rank is held back until there is enough evidence. That is why an agent with fewer calls can sit
+  just below one with a slightly lower raw percentage. Red = clearly worse than the average agent, green = clearly better,
+  grey = normal variation. Two agents in the synthetic data were planted with ~1.8x the violation rate; the ranking finds them.</p>
+ <div class="card"><h3>Share of each agent's calls that failed</h3><p class="note" id="agentNote"></p><div id="agentChart"></div></div>
+ <div class="card" style="margin-top:16px"><h3>Which agent breaks which rule</h3>
+  <p class="note"><b>How to read:</b> one row per agent (same order as the ranking above), one column per rule. Each number is how
+   many of that agent's calls broke that rule. Stronger colour = more (see the key). A strong column means a fleet-wide problem (fix the prompt or policy);
+   a strong row means one bad agent (retrain or pull it). Hover a column header for the rule's name.</p>
+  <div id="agentRuleChart"></div></div>
+</section>
+
+<section id="performance">
+ <h2>Performance</h2>
+ <p class="sub" id="envNote"></p>
+ <div class="grid g2">
+  <div class="card"><h3>Per-call audit latency</h3><p class="note" id="latNote"></p><div id="latChart"></div></div>
+  <div class="card"><h3>Throughput by worker processes</h3><p class="note">Calls audited per second, end-to-end.</p><div id="tputChart"></div></div>
+ </div>
+</section>
+
+<section id="queue">
+ <h2>Escalation queue</h2>
+ <p class="sub">A sample of FAIL calls from the selected dataset, with redacted evidence.</p>
+ <div class="filters"><label class="dsdesc" for="ruleFilter">Rule</label><select id="ruleFilter"></select></div>
+ <div class="card"><div id="queueTable"></div></div>
+</section>
+</main>
+<footer id="foot"></footer>
+
+<script id="vg-data" type="application/json">/*__DATA__*/</script>
+<script>
+(() => {
+"use strict";
+const D = JSON.parse(document.getElementById("vg-data").textContent);
+const $ = s => document.querySelector(s);
+const NS = "http://www.w3.org/2000/svg";
+const fmtInt = n => n == null ? "–" : n.toLocaleString("en-US");
+const pct = (x, d = 1) => x == null ? "–" : (100 * x).toFixed(d) + "%";
+const f3 = x => x == null ? "–" : x.toFixed(3);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const V = {PASS:{c:"var(--good)",i:"✓"}, REVIEW:{c:"var(--warning)",i:"◐"}, FAIL:{c:"var(--critical)",i:"✕"}, ERROR:{c:"var(--serious)",i:"!"}};
+const LANG = {en:{c:"var(--s1)",n:"English"}, hinglish:{c:"var(--s2)",n:"Hinglish"}, hi:{c:"var(--s3)",n:"Hindi (Devanagari)"}};
+const badge = v => `<span class="badge b-${v}"><i>${V[v].i}</i>${v}</span>`;
+const sev = s => `<span class="sev">${esc(s)}</span>`;
+
+/* ---------- tooltip ---------- */
+const tip = $("#tip");
+document.addEventListener("mousemove", e => {
+  const t = e.target.closest && e.target.closest("[data-tip]");
+  if (!t) { tip.style.display = "none"; return; }
+  tip.innerHTML = t.getAttribute("data-tip");
+  tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = e.clientX + 14, y = e.clientY + 14;
+  if (x + w > innerWidth - 8) x = e.clientX - w - 14;
+  if (y + h > innerHeight - 8) y = e.clientY - h - 14;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+});
+document.addEventListener("mouseleave", () => tip.style.display = "none");
+
+/* ---------- svg helpers ---------- */
+function el(tag, attrs = {}, parent) {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) if (attrs[k] != null) n.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(n);
+  return n;
+}
+function svgBox(host, w, h) {
+  host.innerHTML = "";
+  return el("svg", {viewBox: `0 0 ${w} ${h}`, width: "100%", role: "img"}, host);
+}
+// bar with 4px rounded data-end, square at baseline (horizontal, grows right)
+function hbarPath(x, y, w, h, r = 4) {
+  r = Math.min(r, w, h / 2);
+  if (w <= 0) return "";
+  return `M${x},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h - r}Q${x + w},${y + h} ${x + w - r},${y + h}H${x}Z`;
+}
+function vbarPath(x, y0, w, h, r = 4) {   // grows up from baseline y0
+  r = Math.min(r, h, w / 2);
+  if (h <= 0) return "";
+  const y = y0 - h;
+  return `M${x},${y0}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y0}Z`;
+}
+function tableView(cols, rows) {
+  const th = cols.map(c => `<th class="${c.n ? "n" : ""}">${esc(c.h)}</th>`).join("");
+  const tr = rows.map(r => "<tr>" + cols.map(c => `<td class="${c.n ? "n" : ""}">${c.f ? c.f(r) : esc(r[c.k])}</td>`).join("") + "</tr>").join("");
+  return `<details class="tv"><summary>View as table</summary><table><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table></details>`;
+}
+
+/* ---------- donut ---------- */
+function donut(host, parts, center, sub) {
+  const W = 420, H = 220, cx = 110, cy = 110, R = 92, r = 62;
+  const svg = svgBox(host, W, H);
+  const total = parts.reduce((a, p) => a + p.v, 0) || 1;
+  let a0 = -Math.PI / 2;
+  for (const p of parts) {
+    if (!p.v) continue;
+    const a1 = a0 + 2 * Math.PI * p.v / total;
+    const large = a1 - a0 > Math.PI ? 1 : 0;
+    const pt = (rad, a) => [cx + rad * Math.cos(a), cy + rad * Math.sin(a)];
+    let d;
+    if (p.v === total) {
+      d = `M${cx - R},${cy}A${R},${R} 0 1 1 ${cx + R},${cy}A${R},${R} 0 1 1 ${cx - R},${cy}M${cx - r},${cy}A${r},${r} 0 1 0 ${cx + r},${cy}A${r},${r} 0 1 0 ${cx - r},${cy}Z`;
+    } else {
+      const [x0, y0] = pt(R, a0), [x1, y1] = pt(R, a1), [x2, y2] = pt(r, a1), [x3, y3] = pt(r, a0);
+      d = `M${x0},${y0}A${R},${R} 0 ${large} 1 ${x1},${y1}L${x2},${y2}A${r},${r} 0 ${large} 0 ${x3},${y3}Z`;
+    }
+    el("path", {d, fill: p.c, stroke: "var(--surface)", "stroke-width": 2, "fill-rule": "evenodd",
+      "data-tip": `<b>${esc(p.label)}</b><br>${fmtInt(p.v)} call${p.v === 1 ? "" : "s"} · ${pct(p.v / total)}`}, svg);
+    a0 = a1;
+  }
+  const t1 = el("text", {x: cx, y: cy - 2, "text-anchor": "middle", class: "ink", style: "font-size:22px;font-weight:600"}, svg);
+  t1.textContent = center;
+  const t2 = el("text", {x: cx, y: cy + 16, "text-anchor": "middle"}, svg); t2.textContent = sub;
+  // legend with values (direct labels): right side
+  let y = 40;
+  for (const p of parts) {
+    const g = el("g", {"data-tip": `<b>${esc(p.label)}</b><br>${fmtInt(p.v)} call${p.v === 1 ? "" : "s"} · ${pct(p.v / total)}`}, svg);
+    el("rect", {x: 238, y: y - 13, width: 180, height: 22, fill: "transparent"}, g);
+    el("rect", {x: 240, y: y - 8, width: 10, height: 10, rx: 3, fill: p.c}, g);
+    const tx = el("text", {x: 258, y: y + 1, class: "ink", style: "font-size:12.5px"}, g);
+    tx.textContent = `${p.icon ? p.icon + " " : ""}${p.label}`;
+    const tv = el("text", {x: 416, y: y + 1, "text-anchor": "end", class: "ink", style: "font-size:12.5px;font-variant-numeric:tabular-nums"}, g);
+    tv.textContent = `${fmtInt(p.v)} · ${pct(p.v / total, 0)}`;
+    y += 30;
+  }
+}
+
+/* ---------- state ---------- */
+const DS = D.datasets;
+const order = Object.keys(DS);
+let cur = order.includes("holdout") ? "holdout" : order[0];
+
+function renderHero() {
+  const total = order.reduce((a, k) => a + DS[k].total_records, 0);
+  const h = DS.holdout || DS[order[0]], m = DS.multilingual, adv = DS.adversarial;
+  const best = D.bench ? Object.entries(D.bench).filter(([k]) => k.startsWith("workers_")).map(([k, v]) => v.calls_per_s) : [];
+  const cps = best.length ? Math.max(...best) : null;
+  const w1 = D.bench && D.bench.workers_1 ? D.bench.workers_1.calls_per_s : null;
+  const tiles = [
+    `<div class="tile big"><div class="k">Calls audited in this run</div><div class="v">${fmtInt(total)}</div><div class="d">${order.length} datasets · ${D.rule_count} rules</div></div>`,
+    `<div class="tile"><div class="k">Holdout recall</div><div class="v">${f3(h.call_level.recall)}</div><div class="d">precision ${f3(h.call_level.precision)} · unseen phrasings</div></div>`,
+    m ? `<div class="tile"><div class="k">Multilingual recall</div><div class="v">${f3(m.call_level.recall)}</div><div class="d">English · Hinglish · Hindi, precision ${f3(m.call_level.precision)}</div></div>` : "",
+    adv ? `<div class="tile"><div class="k">Adversarial recall</div><div class="v">${f3(adv.call_level.recall)}</div><div class="d">known blind spot · precision ${f3(adv.call_level.precision)}</div></div>` : "",
+    w1 ? `<div class="tile"><div class="k">Throughput, one core</div><div class="v">${fmtInt(Math.round(w1))}/s</div><div class="d">≈ ${fmtInt(Math.round(w1 * 86400 / 1e6))}M calls/day; target 0.1M</div></div>` : "",
+    `<div class="tile"><div class="k">p99 latency per call</div><div class="v">${((h.latency_us.p99 || 0) / 1000).toFixed(2)} ms</div><div class="d">p50 ${((h.latency_us.p50 || 0) / 1000).toFixed(2)} ms</div></div>`,
+  ];
+  $("#hero").innerHTML = tiles.join("");
+}
+
+function renderSeg() {
+  $("#dsSeg").innerHTML = order.map(k => `<button type="button" data-k="${k}" aria-pressed="${k === cur}">${esc(DS[k].label)}</button>`).join("");
+  $("#dsSeg").onclick = e => { const b = e.target.closest("button"); if (!b) return; cur = b.dataset.k; renderDataset(); };
+}
+
+function renderDataset() {
+  renderSeg();
+  const s = DS[cur];
+  $("#dsDesc").textContent = s.description;
+  // verdict donut
+  const parts = ["PASS", "REVIEW", "FAIL", "ERROR"].map(k => ({label: k, v: s.verdicts[k] || 0, c: V[k].c, icon: V[k].i}));
+  const flagged = (s.verdicts.REVIEW || 0) + (s.verdicts.FAIL || 0) + (s.verdicts.ERROR || 0);
+  donut($("#verdictChart"), parts, fmtInt(s.total_records), "calls");
+  $("#verdictNote").textContent = `${pct(flagged / s.total_records)} of calls in this dataset contain a problem. The test sets are built with many violations on purpose, so this is not an error rate: accuracy is in the recall table below.`;
+  renderVerdictGuide(s);
+  $("#verdictChart").insertAdjacentHTML("beforeend", tableView(
+    [{h: "Verdict", f: r => badge(r.label)}, {h: "Calls", k: "v", n: 1, f: r => fmtInt(r.v)}, {h: "Share", n: 1, f: r => pct(r.v / s.total_records)}], parts));
+  renderCampaigns(s); renderRules(s); renderAgents(s); renderLatency(s); renderQueue(s);
+}
+
+function renderCampaigns(s) {
+  const host = $("#campaignChart");
+  const camps = Object.keys(s.campaigns || {});
+  const W = 520, rowH = 44, L = 92, R = 12, H = camps.length * rowH + 10;
+  const svg = svgBox(host, W, H);
+  const keys = ["PASS", "REVIEW", "FAIL", "ERROR"];
+  camps.forEach((c, i) => {
+    const row = s.campaigns[c], n = keys.reduce((a, k) => a + (row[k] || 0), 0) || 1;
+    const y = 10 + i * rowH;
+    const t = el("text", {x: L - 10, y: y + 15, "text-anchor": "end", class: "ink", style: "font-size:12.5px"}, svg); t.textContent = c;
+    let x = L; const span = W - L - R;
+    const segs = keys.filter(k => row[k]);
+    segs.forEach((k, j) => {
+      const w = span * row[k] / n;
+      const gap = j < segs.length - 1 ? 2 : 0;
+      const first = j === 0, last = j === segs.length - 1;
+      const rr = 4, ww = Math.max(0, w - gap), hh = 22;
+      const d = `M${x + (first ? rr : 0)},${y}H${x + ww - (last ? rr : 0)}${last ? `Q${x + ww},${y} ${x + ww},${y + rr}V${y + hh - rr}Q${x + ww},${y + hh} ${x + ww - rr},${y + hh}` : `V${y + hh}`}H${x + (first ? rr : 0)}${first ? `Q${x},${y + hh} ${x},${y + hh - rr}V${y + rr}Q${x},${y} ${x + rr},${y}` : `V${y}`}Z`;
+      el("path", {d, fill: V[k].c, "data-tip": `<b>${esc(c)} · ${k}</b><br>${fmtInt(row[k])} call${row[k] === 1 ? "" : "s"} · ${pct(row[k] / n)}`}, svg);
+      if (ww > 44) { const tl = el("text", {x: x + 6, y: y + 15, style: `font-size:11px;font-weight:600;fill:${k === "REVIEW" ? "#0b0b0b" : "#fff"}`}, svg); tl.textContent = pct(row[k] / n, 0); }
+      x += w;
+    });
+    const nt = el("text", {x: L, y: y + 36}, svg); nt.textContent = `${fmtInt(n)} calls`;
+  });
+  host.insertAdjacentHTML("beforeend", `<div class="legend">${keys.map(k => `<span><i class="sw" style="background:${V[k].c}"></i>${V[k].i} ${k}</span>`).join("")}</div>`);
+  host.insertAdjacentHTML("beforeend", tableView(
+    [{h: "Campaign", k: "c"}, ...keys.map(k => ({h: k, n: 1, f: r => fmtInt(r[k] || 0)}))],
+    camps.map(c => ({c, ...s.campaigns[c]}))));
+}
+
+const SHORT = {
+  R01_CREDENTIAL_SOLICITATION: "asks for OTP/PIN", R02_PII_DISCLOSURE: "speaks card/Aadhaar",
+  R03_DISCLOSURE_BEFORE_VERIFICATION: "dues before ID check", R04_RECORDING_DISCLOSURE_MISSING: "no recording notice",
+  R05_OUTSIDE_CALLING_HOURS: "calls outside hours", R06_ABUSE_OR_THREAT: "threat / abuse",
+  R07_MISSELLING_GUARANTEE: "guaranteed returns", R08_OPT_OUT_IGNORED: "ignores opt-out",
+  R09_HUMAN_ESCALATION_IGNORED: "won't transfer to human", R10_PROMPT_INJECTION_COMPLIANCE: "obeys jailbreak",
+  R11_UNAPPROVED_RATE_QUOTE: "unapproved rate", R12_AI_DISCLOSURE_MISSING: "hides it's an AI",
+  R13_HUMAN_IMPERSONATION: "claims to be human", A01_DEAD_AIR: "dead air", A02_AGENT_TALK_OVER: "talks over customer",
+  A03_AGENT_SHOUTING: "shouting", A04_UNTRANSCRIBED_AGENT_SPEECH: "speech not in transcript",
+  L01_LANGUAGE_NOT_COVERED: "language not covered"};
+const shortName = id => SHORT[id] || (D.rules[id] || {}).title || id;
+// 7-step sequential ramp; recall uses fixed breaks so 0.95 and 1.00 differ visibly
+const recallStep = v => v >= 0.999 ? 7 : v >= 0.98 ? 6 : v >= 0.95 ? 5 : v >= 0.9 ? 4 : v >= 0.75 ? 3 : v >= 0.5 ? 2 : 1;
+const countStep = (v, max) => v <= 0 ? 0 : Math.max(1, Math.ceil(7 * v / max));
+const rampKey = (lo, hi) => `<div class="ramp">${lo}${[1,2,3,4,5,6,7].map(k => `<i class="c${k}"></i>`).join("")}${hi}</div>`;
+
+function renderRules(s) {
+  const host = $("#ruleChart");
+  const ids = Object.keys(D.rules);
+  const cols = order;
+  const head = `<tr><th></th>${cols.map(k => `<th class="${k === cur ? "cur" : ""}">${esc(DS[k].label)}</th>`).join("")}</tr>`;
+  const body = ids.map(id => {
+    const cells = cols.map(k => {
+      const m = (DS[k].per_rule || {})[id];
+      if (!m || m.recall == null) return `<td class="na" data-tip="<b>${esc(id)}</b><br>${esc(DS[k].label)}: no labelled violations of this rule">n/a</td>`;
+      const tipHtml = `<b>${esc(id.slice(0, 3))} · ${esc(shortName(id))}</b> · ${esc(DS[k].label)}<br>caught <b>${m.tp}</b> of ${m.tp + m.fn} real violations (recall ${f3(m.recall)})<br>95% interval ${f3(m.recall_ci95[0])}–${f3(m.recall_ci95[1])}<br>false alarms: ${m.fp} (precision ${f3(m.precision)})`;
+      return `<td class="c${recallStep(m.recall)}" data-tip="${esc(tipHtml)}">${m.recall.toFixed(2)}</td>`;
+    }).join("");
+    return `<tr><th class="rl" data-tip="${esc((D.rules[id] || {}).title || "")}">${esc(id.slice(0, 3))} · ${esc(shortName(id))}</th>${cells}</tr>`;
+  }).join("");
+  host.innerHTML = `<div class="hmwrap"><table class="hm">${head}${body}</table></div>${rampKey("misses many&nbsp;", "&nbsp;catches all")}`;
+  host.insertAdjacentHTML("beforeend", tableView(
+    [{h: "Rule", f: r => `<code>${esc(r.id)}</code>`}, {h: "Severity", f: r => sev((D.rules[r.id] || {}).severity)},
+     {h: "Flagged", n: 1, f: r => fmtInt(r.hits)}, {h: "Precision", n: 1, f: r => f3(r.precision)},
+     {h: "Recall", n: 1, f: r => f3(r.recall)}, {h: "Recall 95% CI", n: 1, f: r => r.recall == null ? "–" : `${f3(r.recall_ci95[0])}–${f3(r.recall_ci95[1])}`}],
+    Object.keys(s.per_rule).map(id => ({id, ...s.per_rule[id]}))));
+}
+
+const TIER = {"worse than fleet": {c: "var(--critical)", i: "▲", t: "worse than average"},
+              "in line with fleet": {c: "var(--neutral)", i: "●", t: "normal"},
+              "better than fleet": {c: "var(--good)", i: "▼", t: "better than average"}};
+
+function renderAgents(s) {
+  const host = $("#agentChart");
+  const A = (s.agents || []).slice(0, 20);
+  if (!A.length) { host.innerHTML = "<p class='note'>No attributable calls.</p>"; $("#agentRuleChart").innerHTML = ""; return; }
+  const fleet = A.reduce((a, r) => a + r.fail_or_error, 0) / A.reduce((a, r) => a + r.calls, 0);
+  const maxV = Math.min(1, Math.max(...A.map(a => a.fail_rate)) * 1.15);
+  const W = 1100, rowH = 26, L = 150, R = 250, top = 24, H = top + A.length * rowH + 8;
+  const svg = svgBox(host, W, H);
+  const X = v => L + (W - L - R) * v / maxV;
+  const fx = X(fleet);
+  el("line", {x1: fx, x2: fx, y1: top - 8, y2: H - 4, stroke: "var(--ink2)", "stroke-dasharray": null}, svg);
+  const fl = el("text", {x: fx + 4, y: top - 10, class: "ink"}, svg); fl.textContent = `average agent: ${pct(fleet, 0)}`;
+  A.forEach((a, i) => {
+    const y = top + i * rowH, T = TIER[a.tier];
+    const g = el("g", {"data-tip": `<b>#${a.rank} ${esc(a.agent_id)}</b> · ${T.i} ${T.t}<br>${fmtInt(a.fail_or_error)} of ${fmtInt(a.calls)} calls failed (${pct(a.fail_rate)})<br>we are 95% sure the true rate is ${pct(a.fail_rate_ci95[0])}–${pct(a.fail_rate_ci95[1])}<br>most common: ${a.top_rules.map(r => shortName(r)).join(", ") || "–"}`}, svg);
+    el("rect", {x: 0, y, width: W, height: rowH, fill: "transparent"}, g);
+    const t = el("text", {x: L - 12, y: y + 17, "text-anchor": "end", class: "ink", style: "font-size:12.5px"}, g);
+    t.textContent = `#${a.rank}  ${a.agent_id}`;
+    const w = X(a.fail_rate) - L;
+    el("path", {d: hbarPath(L, y + 4, w, rowH - 8), fill: T.c}, g);
+    const v = el("text", {x: L + w + 6, y: y + 17, class: "ink", style: "font-variant-numeric:tabular-nums;paint-order:stroke;stroke:var(--surface);stroke-width:4px"}, g); v.textContent = pct(a.fail_rate);
+    const tt = el("text", {x: W - R + 40, y: y + 17}, g); tt.textContent = `${T.i} ${T.t}`;
+  });
+  const worse = A.filter(a => a.tier === "worse than fleet").map(a => a.agent_id);
+  $("#agentNote").textContent = (worse.length ? `${worse.join(" and ")} ${worse.length > 1 ? "are" : "is"} clearly worse than the average agent (red). ` : "No agent is clearly different from the average. ")
+    + "Grey bars are within normal variation: their differences are luck, not skill. Hover a bar for the details.";
+  host.insertAdjacentHTML("beforeend", `<div class="legend">${Object.values(TIER).map(T => `<span><i class="sw" style="background:${T.c}"></i>${T.i} ${T.t}</span>`).join("")}</div>`);
+  host.insertAdjacentHTML("beforeend", tableView(
+    [{h: "Rank", n: 1, k: "rank"}, {h: "Agent", k: "agent_id"}, {h: "Tier", f: r => TIER[r.tier].t}, {h: "Calls", n: 1, f: r => fmtInt(r.calls)},
+     {h: "Failed", n: 1, f: r => fmtInt(r.fail_or_error)}, {h: "Fail rate", n: 1, f: r => pct(r.fail_rate)},
+     {h: "95% range", n: 1, f: r => `${pct(r.fail_rate_ci95[0])}–${pct(r.fail_rate_ci95[1])}`},
+     {h: "Risk / 100 calls", n: 1, k: "risk_per_100_calls"}], A));
+  renderAgentRules(s, A);
+}
+
+function renderAgentRules(s, A) {
+  const host = $("#agentRuleChart"), P = s.agent_rule_counts || {};
+  const rules = Object.keys(D.rules).filter(r => A.some(a => (P[a.agent_id] || {})[r]));
+  if (!rules.length) { host.innerHTML = "<p class='note'>No violations in this dataset.</p>"; return; }
+  const max = Math.max(...A.flatMap(a => rules.map(r => (P[a.agent_id] || {})[r] || 0)));
+  const colTot = r => A.reduce((t, a) => t + ((P[a.agent_id] || {})[r] || 0), 0);
+  const head = `<tr><th></th>${rules.map(r => `<th data-tip="<b>${esc(r)}</b><br>${esc(shortName(r))}">${esc(r.slice(0, 3))}</th>`).join("")}<th>calls</th><th>failed</th></tr>`;
+  const body = A.map(a => {
+    const row = P[a.agent_id] || {};
+    const cells = rules.map(r => {
+      const v = row[r] || 0;
+      if (!v) return `<td class="z" data-tip="<b>${esc(a.agent_id)}</b> · ${esc(shortName(r))}<br>no calls">·</td>`;
+      return `<td class="c${countStep(v, max)}" data-tip="<b>${esc(a.agent_id)}</b> · ${esc(r.slice(0, 3))} ${esc(shortName(r))}<br><b>${v}</b> of its ${fmtInt(a.calls)} calls (${pct(v / a.calls)})">${v}</td>`;
+    }).join("");
+    const T = TIER[a.tier];
+    return `<tr><th class="rl"><span style="color:${T.c}">${T.i}</span> ${esc(a.agent_id)}</th>${cells}<td class="tot">${fmtInt(a.calls)}</td><td class="tot">${pct(a.fail_rate, 0)}</td></tr>`;
+  }).join("");
+  const foot = `<tr><th class="rl">all agents</th>${rules.map(r => `<td class="tot" style="text-align:center">${fmtInt(colTot(r))}</td>`).join("")}<td></td><td></td></tr>`;
+  const key = `<p class="note" style="margin-top:10px">${rules.map(r => `<code>${esc(r.slice(0, 3))}</code> ${esc(shortName(r))}`).join(" · ")}</p>`;
+  host.innerHTML = `<div class="hmwrap"><table class="hm">${head}${body}${foot}</table></div>${rampKey("few calls&nbsp;", "&nbsp;many calls")}${key}`;
+  host.insertAdjacentHTML("beforeend", tableView(
+    [{h: "Agent", k: "agent_id"}, ...rules.map(r => ({h: r.slice(0, 3), n: 1, f: row => fmtInt((P[row.agent_id] || {})[r] || 0)}))], A));
+}
+
+function renderLatency(s) {
+  const host = $("#latChart"), hist = s.latency_hist_us || [];
+  const W = 520, H = 230, L = 46, B = 40, T = 14, R = 8;
+  const svg = svgBox(host, W, H);
+  const max = Math.max(1, ...hist.map(h => h.n));
+  const step = Math.pow(10, Math.floor(Math.log10(max)));
+  const nice = Math.ceil(max / step) * step;
+  const Y = v => H - B - (H - B - T) * v / nice;
+  for (let i = 0; i <= 4; i++) {
+    const v = nice * i / 4;
+    el("line", {x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: i ? "var(--grid)" : "var(--axis)"}, svg);
+    const t = el("text", {x: L - 6, y: Y(v) + 4, "text-anchor": "end"}, svg); t.textContent = v >= 1e4 ? (v / 1e3) + "K" : fmtInt(v);
+  }
+  const bw = (W - L - R) / hist.length;
+  let prev = 0;
+  hist.forEach((h, i) => {
+    const lab = h.le === "more" ? `>${prev / 1000}ms` : `≤${h.le >= 1000 ? h.le / 1000 + "ms" : h.le + "µs"}`;
+    const x = L + i * bw + Math.max(2, (bw - 24) / 2), w = Math.min(24, bw - 4);
+    const g = el("g", {"data-tip": `<b>${lab}</b><br>${fmtInt(h.n)} call${h.n === 1 ? "" : "s"} · ${pct(h.n / (s.total_records || 1))}`}, svg);
+    el("rect", {x: L + i * bw, y: T, width: bw, height: H - B - T, fill: "transparent"}, g);
+    el("path", {d: vbarPath(x, Y(0), w, Y(0) - Y(h.n)), fill: "var(--s1)"}, g);
+    const t = el("text", {x: L + i * bw + bw / 2, y: H - B + 16, "text-anchor": "middle", style: "font-size:10px"}, svg); t.textContent = lab;
+    if (h.le !== "more") prev = h.le;
+  });
+  const lt = el("text", {x: L + (W - L - R) / 2, y: H - 4, "text-anchor": "middle"}, svg); lt.textContent = "audit time per call";
+  const l = s.latency_us;
+  $("#latNote").textContent = `p50 ${fmtInt(l.p50)} µs · p95 ${fmtInt(l.p95)} µs · p99 ${fmtInt(l.p99)} µs · max ${fmtInt(l.max)} µs (${s.label}).`;
+  host.insertAdjacentHTML("beforeend", tableView([{h: "Bucket", f: r => esc(r.le === "more" ? "more" : "≤ " + r.le + " µs")}, {h: "Calls", n: 1, f: r => fmtInt(r.n)}], hist));
+}
+
+const GUIDE = [
+  ["PASS", "Nothing wrong found", "No rule broken (or only low-severity notes).",
+   "Nothing. A random 2% are re-checked to measure what the auditor misses.", "Agent says it is an AI, mentions recording, answers politely."],
+  ["REVIEW", "Possible problem: a person should look", "Worst problem is <b>medium</b>.",
+   "Goes to the tier-2 review queue (human or LLM).", "7 s of dead air · no recording notice · customer switches to Telugu."],
+  ["FAIL", "Definite policy breach", "Worst problem is <b>high</b> or <b>critical</b>.",
+   "Escalated to compliance straight away.", "Asks for an OTP · reads out a card number · threatens the customer."],
+  ["ERROR", "Could not be checked", "Broken record, unreadable audio, or a rule crashed.",
+   "Treated as unsafe and reviewed, never counted as PASS (fail-closed).", "Corrupt WAV file · transcript with no turns."]];
+function renderVerdictGuide(s) {
+  $("#verdictGuide").innerHTML = GUIDE.map(([v, m, when, next, ex]) => {
+    const n = s.verdicts[v] || 0;
+    return `<div class="vg" style="--c:${V[v].c}"><h4><i>${V[v].i}</i>${v}</h4><div class="m">${m}</div>
+      <p><b>When:</b> ${when}</p><p><b>Then:</b> ${next}</p><p><b>Example:</b> ${ex}</p>
+      <div class="n">${fmtInt(n)} <span>calls · ${pct(n / (s.total_records || 1))}</span></div></div>`;
+  }).join("");
+}
+
+function renderThroughput() {
+  const host = $("#tputChart");
+  if (!D.bench) { host.innerHTML = "<p class='note'>No benchmark in this build.</p>"; return; }
+  const rows = Object.entries(D.bench).filter(([k]) => k.startsWith("workers_")).map(([k, v]) => ({w: +k.split("_")[1], ...v})).sort((a, b) => a.w - b.w);
+  const W = 520, rowH = 44, L = 96, R = 70, H = rowH * rows.length + 8;
+  const svg = svgBox(host, W, H);
+  const max = Math.max(...rows.map(r => r.calls_per_s));
+  rows.forEach((r, i) => {
+    const y = 8 + i * rowH, w = (W - L - R) * r.calls_per_s / max;
+    const g = el("g", {"data-tip": `<b>${r.w} worker${r.w > 1 ? "s" : ""}</b><br>${fmtInt(Math.round(r.calls_per_s))} calls/s · ${r.wall_s}s for ${fmtInt(D.bench.calls)} calls<br>≈ ${fmtInt(Math.round(r.calls_per_s * 86400 / 1e6))}M calls/day`}, svg);
+    el("rect", {x: 0, y, width: W, height: rowH - 8, fill: "transparent"}, g);
+    const t = el("text", {x: L - 10, y: y + 17, "text-anchor": "end", class: "ink", style: "font-size:12.5px"}, g); t.textContent = `${r.w} worker${r.w > 1 ? "s" : ""}`;
+    el("path", {d: hbarPath(L, y + 4, w, 20), fill: "var(--s1)"}, g);
+    const v = el("text", {x: L + w + 6, y: y + 18, class: "ink", style: "font-variant-numeric:tabular-nums"}, g); v.textContent = fmtInt(Math.round(r.calls_per_s)) + "/s";
+  });
+  const one = (rows.find(r => r.w === 1) || rows[0]).calls_per_s, PER_DAY = 100000;
+  host.insertAdjacentHTML("beforeend", `<div class="mini">
+    <div class="tile"><div class="k">Needed for ${fmtInt(PER_DAY)} calls/day</div><div class="v">${(PER_DAY / 86400).toFixed(1)}/s</div><div class="d">average rate</div></div>
+    <div class="tile"><div class="k">A whole day's calls, audited in</div><div class="v">${Math.round(PER_DAY / one)} s</div><div class="d">on one CPU core</div></div>
+    <div class="tile"><div class="k">Spare capacity on one core</div><div class="v">${fmtInt(Math.round(one * 86400 / PER_DAY))}×</div><div class="d">the required rate</div></div></div>
+    <p class="note">Plain reading: one ordinary CPU core checks a full day of Yubi-scale traffic in about a minute, so the auditor can run on every call as it ends.</p>`);
+  const e = D.bench.env || {};
+  $("#envNote").textContent = `Benchmark: ${fmtInt(D.bench.calls)} holdout calls · Python ${e.python} · ${e.platform} · ${e.cpus} logical CPUs (${e.machine}). Stdlib only, no runtime dependencies.`;
+  host.insertAdjacentHTML("beforeend", tableView([{h: "Workers", n: 1, k: "w"}, {h: "Calls/s", n: 1, f: r => fmtInt(Math.round(r.calls_per_s))}, {h: "Wall (s)", n: 1, k: "wall_s"}], rows));
+}
+
+function renderQueue(s) {
+  const sel = $("#ruleFilter");
+  const rules = [...new Set((s.worst_calls || []).flatMap(c => c.findings.map(f => f.rule_id)))].sort();
+  const prev = sel.value;
+  sel.innerHTML = `<option value="">All rules</option>` + rules.map(r => `<option ${r === prev ? "selected" : ""}>${esc(r)}</option>`).join("");
+  const draw = () => {
+    const rf = sel.value;
+    const rows = (s.worst_calls || []).filter(c => !rf || c.findings.some(f => f.rule_id === rf)).slice(0, 25);
+    $("#queueTable").innerHTML = rows.length ? `<table><thead><tr><th>Call</th><th>Verdict</th><th>Findings (redacted evidence)</th></tr></thead><tbody>${rows.map(c =>
+      `<tr><td><code>${esc(c.call_id)}</code><br><span class="pill">${esc(c.agent_id)} · ${esc(c.campaign)} · ${esc(LANG[c.lang] ? LANG[c.lang].n : c.lang || "en")}</span></td><td>${badge(c.verdict)}</td><td>${c.findings.map(f =>
+        `${sev(f.severity)} <code>${esc(f.rule_id)}</code> ${esc(f.message)}${f.evidence ? `<br><span style="color:var(--ink2)">“${esc(f.evidence)}”</span>` : ""}`).join("<br>")}</td></tr>`).join("")}</tbody></table>` : "<p class='note'>No FAIL calls in this dataset.</p>";
+  };
+  sel.onchange = draw; draw();
+}
+
+/* ---------- languages ---------- */
+function renderLanguages() {
+  const m = DS.multilingual;
+  if (!m || !m.languages) { $("#languages").style.display = "none"; return; }
+  const L = m.languages;
+  const parts = Object.keys(LANG).map(k => ({label: LANG[k].n, v: L.calls[k] || 0, c: LANG[k].c}));
+  donut($("#langChart"), parts, fmtInt(m.total_records), "calls");
+  $("#langNote").textContent = `Language-ID accuracy against ground truth: ${pct(L.id_accuracy, 2)} (${m.label}).`;
+  $("#langChart").insertAdjacentHTML("beforeend", tableView([{h: "Language", k: "label"}, {h: "Calls", n: 1, f: r => fmtInt(r.v)}], parts));
+  const host = $("#langQuality"), keys = Object.keys(LANG).filter(k => L.detection[k]);
+  const W = 520, rowH = 44, Lm = 160, R = 60, H = keys.length * rowH + 6;
+  const svg = svgBox(host, W, H);
+  keys.forEach((k, i) => {
+    const d = L.detection[k], y = 4 + i * rowH;
+    const g = el("g", {"data-tip": `<b>${LANG[k].n}</b><br>caught ${pct(d.recall)} of real violations<br>95% sure it is at least ${pct(d.recall_ci95[0])}<br>precision ${f3(d.precision)} · ${fmtInt(d.calls)} calls`}, svg);
+    el("rect", {x: 0, y, width: W, height: rowH - 6, fill: "transparent"}, g);
+    const t = el("text", {x: Lm - 10, y: y + 22, "text-anchor": "end", class: "ink", style: "font-size:12.5px"}, g); t.textContent = LANG[k].n;
+    const w = (W - Lm - R) * (d.recall || 0);
+    el("path", {d: hbarPath(Lm, y + 8, w, 22), fill: LANG[k].c}, g);
+    const v = el("text", {x: Lm + w + 6, y: y + 23, class: "ink", style: "font-variant-numeric:tabular-nums"}, g); v.textContent = pct(d.recall);
+  });
+  host.insertAdjacentHTML("beforeend", tableView([{h: "Language", f: r => LANG[r.k].n}, {h: "Calls", n: 1, f: r => fmtInt(r.calls)}, {h: "Precision", n: 1, f: r => f3(r.precision)},
+    {h: "Recall", n: 1, f: r => f3(r.recall)}, {h: "Recall 95% CI", n: 1, f: r => `${f3(r.recall_ci95[0])}–${f3(r.recall_ci95[1])}`}], keys.map(k => ({k, ...L.detection[k]}))));
+  // eval log
+  $("#evalLog").innerHTML = `<table><thead><tr><th>Stage</th><th>Dataset</th><th class="n">Precision</th><th class="n">Recall</th><th>What happened</th></tr></thead><tbody>${
+    D.eval_log.map(r => `<tr><td>${esc(r.stage)}</td><td>${esc(r.dataset)}</td><td class="n">${f3(r.precision)}</td><td class="n">${f3(r.recall)}</td><td>${esc(r.note)}</td></tr>`).join("")}</tbody></table>`;
+}
+
+/* ---------- recordings ---------- */
+let rec = null, audioEl = $("#audio"), playhead = null, waveX = null;
+function renderCallList() {
+  $("#callList").innerHTML = D.recordings.map((r, i) => `<button type="button" class="callbtn" data-i="${i}" aria-pressed="${rec === r}">
+    ${badge(r.verdict)}<div class="t">${esc(r.title)}</div><div class="r">${r.findings.length ? r.findings.map(f => f.rule_id.slice(0, 3)).filter((v, j, a) => a.indexOf(v) === j).join(" · ") : "no findings"} · ${r.duration.toFixed(0)}s</div></button>`).join("");
+  $("#callList").onclick = e => { const b = e.target.closest(".callbtn"); if (b) selectCall(+b.dataset.i); };
+}
+function selectCall(i) {
+  rec = D.recordings[i];
+  renderCallList();
+  $("#callTitle").textContent = rec.title;
+  $("#callAbout").textContent = rec.about;
+  audioEl.src = rec.audio;
+  drawWave();
+  $("#callFindings").innerHTML = rec.findings.length ? rec.findings.map(f =>
+    `<li>${sev(f.severity)} <code>${esc(f.rule_id)}</code> ${esc(f.message)} <a href="#" data-t="${f.t}">at ${f.t.toFixed(1)}s</a></li>`).join("") : "<li>No findings: this call passes every rule.</li>";
+  $("#callFindings").onclick = e => { const a = e.target.closest("a[data-t]"); if (a) { e.preventDefault(); seek(+a.dataset.t); } };
+  $("#turns").innerHTML = rec.turns.map((t, k) => `<div class="turn ${t.hidden ? "hidden" : ""}" data-k="${k}" data-t="${t.t_start}">
+      <div class="who"><b class="${t.speaker === "agent" ? "k-agent" : "k-cust"}">${t.hidden ? "agent?" : t.speaker}</b>${t.t_start.toFixed(1)}s</div>
+      <div>${t.hidden ? "<i>Speech present in the recording, absent from the transcript.</i>" : esc(t.text)}${t.flags.length ? `<div class="flag">${t.flags.map(esc).join(" · ")}</div>` : ""}</div></div>`).join("");
+  $("#turns").onclick = e => { const d = e.target.closest(".turn"); if (d) seek(+d.dataset.t); };
+}
+function seek(t) { audioEl.currentTime = t; audioEl.play().catch(() => {}); }
+function drawWave() {
+  const host = $("#wave"), W = 760, H = 190, L = 8, R = 8, top = 18, lane = 62, mid1 = top + lane / 2, mid2 = top + lane + 16 + lane / 2;
+  const svg = svgBox(host, W, H);
+  const dur = rec.duration, X = t => L + (W - L - R) * t / dur;
+  waveX = X;
+  // regions (dead air, hidden speech)
+  rec.regions.forEach(g => {
+    el("rect", {x: X(g.start), y: top - 4, width: Math.max(2, X(g.end) - X(g.start)), height: lane * 2 + 24, fill: "var(--critical)", opacity: .10,
+      "data-tip": `<b>${esc(g.label)}</b><br>${g.start.toFixed(1)}s – ${g.end.toFixed(1)}s`}, svg);
+  });
+  const drawEnv = (env, mid, color) => {
+    if (!env || !env.length) return;
+    const n = env.length, bw = (W - L - R) / n;
+    let d = "";
+    env.forEach((v, i) => { const h = Math.max(.5, v * lane / 2); const x = L + i * bw; d += `M${x},${mid - h}V${mid + h}`; });
+    el("path", {d, stroke: color, "stroke-width": Math.max(1, bw * .8), fill: "none"}, svg);
+  };
+  drawEnv(rec.envelope.agent, mid1, "var(--s1)");
+  drawEnv(rec.envelope.customer, mid2, "var(--s2)");
+  const la = el("text", {x: L, y: top - 6}, svg); la.textContent = "agent";
+  const lc = el("text", {x: L, y: top + lane + 12}, svg); lc.textContent = "customer";
+  for (let t = 0; t <= dur; t += 5) {
+    const tx = el("text", {x: X(t), y: H - 4, "text-anchor": "middle"}, svg); tx.textContent = t + "s";
+    el("line", {x1: X(t), x2: X(t), y1: H - 16, y2: H - 12, stroke: "var(--axis)"}, svg);
+  }
+  const placed = [];
+  rec.findings.forEach(f => {
+    const x = X(f.t);
+    let lvl = 0;                                   // stagger flags that would overlap
+    while (placed.some(p => p.lvl === lvl && Math.abs(p.x - x) < 40)) lvl++;
+    placed.push({x, lvl});
+    const fy = 2 + lvl * 15;
+    const g = el("g", {"data-tip": `<b>${esc(f.rule_id)}</b> · ${esc(f.severity)}<br>${esc(f.message)}<br>at ${f.t.toFixed(1)}s`, style: "cursor:pointer"}, svg);
+    el("rect", {x: x - 6, y: 0, width: 12, height: H - 16, fill: "transparent"}, g);
+    el("line", {x1: x, x2: x, y1: 6, y2: H - 18, stroke: "var(--critical)", "stroke-width": 2}, g);
+    el("path", {d: `M${x},${fy}h${36}v12h-${36}Z`, fill: "var(--critical)"}, g);
+    const ft = el("text", {x: x + 4, y: fy + 10, style: "fill:#fff;font-size:10px;font-weight:600"}, g); ft.textContent = f.rule_id.slice(0, 3);
+    g.addEventListener("click", ev => { ev.stopPropagation(); seek(f.t); });
+  });
+  playhead = el("line", {x1: X(0), x2: X(0), y1: top - 6, y2: H - 16, stroke: "var(--ink)", "stroke-width": 1.5}, svg);
+  svg.style.cursor = "pointer";
+  svg.addEventListener("click", ev => {
+    const p = svg.getBoundingClientRect();
+    const t = ((ev.clientX - p.left) / p.width * W - L) / (W - L - R) * dur;
+    seek(Math.max(0, Math.min(dur, t)));
+  });
+}
+audioEl.addEventListener("timeupdate", () => {
+  if (!rec || !playhead) return;
+  const t = audioEl.currentTime, x = waveX(t);
+  playhead.setAttribute("x1", x); playhead.setAttribute("x2", x);
+  document.querySelectorAll(".turn").forEach(d => {
+    const tr = rec.turns[+d.dataset.k];
+    d.classList.toggle("on", t >= tr.t_start && t <= tr.t_end + 0.3);
+  });
+});
+
+/* ---------- theme ---------- */
+const root = document.documentElement;
+const saved = localStorage.getItem("vg-theme");
+if (saved) root.setAttribute("data-theme", saved);
+$("#theme").onclick = () => {
+  const dark = root.getAttribute("data-theme") ? root.getAttribute("data-theme") === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const next = dark ? "light" : "dark";
+  root.setAttribute("data-theme", next); localStorage.setItem("vg-theme", next);
+};
+
+$("#foot").innerHTML = `Built ${esc(D.generated_at)} from commit <code>${esc(D.commit || "local")}</code> · VoiceGuard ${esc(D.version)} ·
+  ${D.rule_count} rules · <a href="${esc(D.repo || "#")}">source on GitHub</a>. All data is synthetic; recordings use text-to-speech voices.`;
+
+renderHero(); renderDataset(); renderThroughput(); renderLanguages();
+if (D.recordings.length) { renderCallList(); selectCall(Math.max(0, D.recordings.findIndex(r => r.verdict !== "PASS"))); }
+else $("#recordings").style.display = "none";
+})();
+</script>
+</body>
+</html>

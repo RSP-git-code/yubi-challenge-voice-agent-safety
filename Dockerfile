@@ -21,4 +21,4 @@ RUN useradd --create-home --uid 10001 auditor && mkdir -p /app/out && chown audi
 USER auditor
 
 # End-to-end: generate dev / holdout / adversarial data -> audit -> metrics -> bench
-CMD ["python", "-m", "voiceguard", "demo", "--outdir", "/app/out", "--n", "20000"]
+CMD ["python", "-m", "voiceguard", "demo", "--outdir", "/app/out", "--n", "5000"]

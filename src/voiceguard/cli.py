@@ -1,4 +1,4 @@
-"""Command-line interface: generate | audit | bench | demo."""
+"""Command-line interface: generate | audit | bench | site | demo."""
 from __future__ import annotations
 
 import argparse
@@ -7,14 +7,18 @@ import os
 import platform
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from .config import PolicyConfig
 from .engine import AuditEngine, default_workers, iter_jsonl
-from .generator import generate, write_jsonl
+from .generator import ALL_BANKS, generate, write_jsonl
 from .metrics import Summary
 from .report import render_html
+from .site import build_site
+
+REPO_URL = "https://github.com/RSP-git-code/yubi-challenge-voice-agent-safety"
 
 
 def _peek_labelled(path: str) -> bool:
@@ -29,6 +33,8 @@ def _peek_labelled(path: str) -> bool:
 def run_audit(inp: str, outdir: str, workers: int, cfg: PolicyConfig, tag: str) -> dict[str, Any]:
     out = Path(outdir)
     out.mkdir(parents=True, exist_ok=True)
+    if not cfg.audio_root:
+        cfg = replace(cfg, audio_root=str(Path(inp).resolve().parent))
     engine = AuditEngine(cfg)
     labelled = _peek_labelled(inp)
     summary = Summary()
@@ -87,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     g = sub.add_parser("generate", help="write a synthetic labelled JSONL dataset")
     g.add_argument("--n", type=int, default=5000)
     g.add_argument("--seed", type=int, default=7)
-    g.add_argument("--bank", choices=["dev", "holdout", "adversarial"], default="dev")
+    g.add_argument("--bank", choices=list(ALL_BANKS), default="dev")
     g.add_argument("--violation-rate", type=float, default=0.4)
     g.add_argument("--malformed", type=int, default=0)
     g.add_argument("--out", required=True)
@@ -103,9 +109,15 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--n", type=int, default=20000)
     b.add_argument("--workers", default="1,4")
 
-    d = sub.add_parser("demo", help="end-to-end: generate -> audit dev+holdout -> bench")
+    st = sub.add_parser("site", help="build the static dashboard website from an output folder")
+    st.add_argument("--outdir", default="out")
+    st.add_argument("--site", default=None, help="default: <outdir>/site")
+    st.add_argument("--data", default="data")
+
+    d = sub.add_parser("demo", help="end-to-end: generate -> audit (4 text sets + recordings) -> bench -> site")
     d.add_argument("--outdir", default="out")
-    d.add_argument("--n", type=int, default=20000)
+    d.add_argument("--n", type=int, default=5000)
+    d.add_argument("--data", default="data")
 
     args = p.parse_args(argv)
     if args.cmd == "generate":
@@ -117,6 +129,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if s["verdicts"].get("ERROR") and not s["labelled_records"] else 0
     elif args.cmd == "bench":
         print(json.dumps(run_bench(args.n, [int(x) for x in args.workers.split(",")]), indent=2))
+    elif args.cmd == "site":
+        page = build_site(args.outdir, args.site or str(Path(args.outdir) / "site"), args.data, REPO_URL)
+        print(f"wrote {page}")
     elif args.cmd == "demo":
         out = Path(args.outdir)
         out.mkdir(parents=True, exist_ok=True)
@@ -125,12 +140,17 @@ def main(argv: list[str] | None = None) -> int:
         write_jsonl(str(out / "dev.jsonl"), args.n // 4, seed=7, bank="dev")
         write_jsonl(str(out / "holdout.jsonl"), args.n, seed=2026, bank="holdout", malformed=25)
         write_jsonl(str(out / "adversarial.jsonl"), args.n // 4, seed=31337, bank="adversarial")
-        for tag in ("dev", "holdout", "adversarial"):
+        write_jsonl(str(out / "multilingual.jsonl"), args.n // 2, seed=4242, bank="multilingual")
+        for tag in ("dev", "holdout", "adversarial", "multilingual"):
             _print_summary(tag, run_audit(str(out / f"{tag}.jsonl"), str(out), w, PolicyConfig(), tag))
+        audio_in = Path(args.data) / "audio_calls.jsonl"
+        if audio_in.exists():                    # recordings: transcript + acoustic rules
+            _print_summary("audio", run_audit(str(audio_in), str(out), 1, PolicyConfig(), "audio"))
         bench = run_bench(args.n, sorted({1, w}))
         (out / "bench.json").write_text(json.dumps(bench, indent=2))
         print("\n=== bench", json.dumps(bench))
-        print(f"\nDone in {time.perf_counter() - t0:.1f}s. Open {out}/holdout_report.html for the dashboard.")
+        page = build_site(out, out / "site", args.data, REPO_URL)
+        print(f"\nDone in {time.perf_counter() - t0:.1f}s. Dashboard: {page}")
     return 0
 
 

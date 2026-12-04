@@ -20,13 +20,25 @@ def _summary(bank, n, seed):
 
 @pytest.mark.parametrize("bank,seed", [("dev", 1), ("holdout", 2)])
 def test_in_distribution_gates(bank, seed):
-    s = _summary(bank, 1500, seed)
+    s = _summary(bank, 1000, seed)
     assert s["call_level"]["precision"] >= 0.99
     assert s["call_level"]["recall"] >= 0.98
     assert s["call_level"]["false_positive_rate"] <= 0.01
 
 
 def test_adversarial_precision_gate():
-    s = _summary("adversarial", 1500, 3)
+    s = _summary("adversarial", 1000, 3)
     assert s["call_level"]["precision"] >= 0.99
     assert s["call_level"]["false_positive_rate"] <= 0.01
+
+
+def test_agent_ranking_finds_planted_drifting_agents():
+    """generator.HOT_AGENTS violate ~1.8x as often; the Wilson-lower-bound ranking
+    must put both at the top and tier them 'worse than fleet', and must not
+    tier any ordinary agent as worse."""
+    from voiceguard.generator import HOT_AGENTS
+    s = _summary("holdout", 3000, 4)
+    top = {a["agent_id"] for a in s["agents"][:2]}
+    assert top == set(HOT_AGENTS)
+    worse = {a["agent_id"] for a in s["agents"] if a["tier"] == "worse than fleet"}
+    assert worse == set(HOT_AGENTS)

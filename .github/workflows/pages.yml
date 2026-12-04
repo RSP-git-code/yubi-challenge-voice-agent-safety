@@ -1,0 +1,47 @@
+# Tests -> end-to-end pipeline -> publish the dashboard to GitHub Pages.
+# The live site is therefore exactly what the committed code produces.
+name: dashboard
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.8"
+      - name: Install hash-pinned test dependencies
+        run: pip install --require-hashes -r requirements-dev.lock
+      - name: Unit, edge-case and invariant tests
+        run: python -m pytest -q -p no:cacheprovider
+      - name: End-to-end demo (generate, audit, bench, build site)
+        run: PYTHONPATH=src python -m voiceguard demo --outdir out --n 5000
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: out/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

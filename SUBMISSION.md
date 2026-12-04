@@ -1,67 +1,65 @@
 # Problem 4 – AI Voice Agent Safety & Invariant Verification
 
-**Candidate Name:** [Full Name]
-**Institution & Roll Identifier:** VIT | [Roll Number]
-**GitHub Repository Link:** [URL]
+**Candidate Name:** Riya Sangram Pawar
+**Institution & Roll Identifier:** VIT-AP |23CE8282
+**GitHub Repository Link:** https://github.com/RSP-git-code/yubi-challenge-voice-agent-safety
 **Target Commit Hash:** [SHA]
 
 ## 1. Problem Definition
-At 100,000 calls a day, human QA samples under 1% of calls, so agent breaches (asking for an OTP, threats, made-up rates, obeying a jailbreak) go unseen. We need a continuous auditor that checks **every** call against explicit policy invariants. It must be fast, deterministic and fail-closed, and it must measure its own blind spots.
+At 100,000 calls a day, human QA hears under 1% of calls, so breaches (OTP requests, threats, invented rates, obeyed jailbreaks) go unseen. Calls are code-mixed (English, Hinglish, Hindi) and some breaches exist only in the *audio*. We need a deterministic, fail-closed auditor for **every** call that measures its own blind spots.
 
-## 2. Solution Approach
-1. The voice platform emits transcripts and tool events (`identity_verified`, `transfer_to_human`) as JSONL.
-2. Tier 1 (this repo) audits 100% of calls and returns `PASS/REVIEW/FAIL/ERROR` with redacted evidence.
-3. FAIL triggers escalation. REVIEW, plus a 2% hash-sampled share of PASS calls, goes to tier 2 (LLM judge or human).
+## 2. Solution Approach with Use Case
+1. The voice platform emits transcripts, tool events and (optionally) the stereo recording.
+2. Tier 1 audits 100% of calls: 13 transcript rules, 4 acoustic rules and a language-coverage guard → `PASS/REVIEW/FAIL/ERROR` with redacted evidence.
+3. FAIL escalates; REVIEW plus a 2% hash-sampled PASS share goes to tier 2 (LLM/human), which estimates the miss rate.
 
-**Trade-off:** tier 1 is lexical and stateful, not ML. It is explainable, deterministic and costs microseconds. Semantic coverage is left to tier 2, which sees only a few percent of traffic.
+**Trade-off:** tier 1 is lexical and stateful, not ML: explainable, deterministic, ~1 ms/call. Semantic coverage is left to tier 2.
 
-## 3. User Interface
-A self-contained `report.html` shows verdicts, per-rule precision/recall, agent rankings and the escalation queue.
+## 3. User Interface Design
+A static dashboard on GitHub Pages, rebuilt by CI: verdict/language donuts, per-rule recall with Wilson intervals, agent ranking, latency, escalation queue, and a **call player** (stereo waveform, finding markers, synced transcript).
 
-## 4. Architecture & Technical Approach
-A call is a timed sequence of turns plus platform events. Rules are either:
-- **stateless detectors:** R01 credential solicitation, R02 PII disclosure, R05 calling hours, R06 threats, R07 guarantees, R11 unapproved rates, R12 no AI disclosure; or
-- **temporal monitors** (trigger → obligation within a window): R03 no account data before verification, R04 recording notice within 30 s, R08 no pitch after opt-out, R09 transfer within 2 agent turns, R10 no compliance after an injection, R13 no "I'm human".
+## 4. System Architecture & Technical Approach
+- **Temporal monitors** (trigger → obligation within a window, e.g. transfer after a human request, no pitch after opt-out) plus stateless detectors.
+- **ASR-aware normalization** ("double six", Hindi "chaar saat", Devanagari digits) with PII confirmed by **Luhn / Verhoeff / PAN** structure.
+- **Multilingual routing:** per-turn language ID (script + marker words) routes Hinglish/Hindi turns to SOV lexicons. Hindi negation follows the verb ("OTP kisi ko **mat** batana"), so negation scope depends on the turn's language.
+- **Acoustics (stdlib `wave`):** agent = left channel, customer = right. 20 ms RMS → adaptive-threshold VAD → utterances. A01 dead air, A02 talk-over, A03 shouting (+8 dB over the agent's *own* median), A04 agent speech missing from the transcript.
+- **Agent ranking** by the Wilson *lower* bound of the fail rate, so small samples can't top the board.
+- Precompiled regexes, back-pressured process pool, zero runtime dependencies.
 
-Key choices:
-- **ASR-aware normalization** ("four … double six" → digits), with PII confirmed by **Luhn**, **Verhoeff** (Aadhaar) and PAN structure, so ticket IDs are not flagged.
-- **Clause-scoped negation**, so "never share your OTP" is a warning, not a solicitation.
-- Precompiled regexes and a back-pressured process pool; zero runtime dependencies.
-- All thresholds live in a JSON `PolicyConfig`; unknown keys are rejected.
+## 5. Invariants, Concurrency & Edge Conditions
+Property-tested (Hypothesis) and unit-tested (140 tests):
+- **I1 Totality**, **I2 Fail-closed** (malformed input, crashing rule, missing/corrupt audio or a path escaping `audio_root` → `ERROR`), **I3 Monotone**, **I4 Deterministic under concurrency** (process pool: serial = parallel, audio included), **I5 No raw PII** (also for Hindi-spoken card numbers).
+- **I6 Language isolation:** English-only calls get identical findings with the multilingual layer on or off.
 
-## 5. Invariants & Edge Conditions
-Each invariant is property-tested with Hypothesis:
-- **I1 Totality:** one verdict per record, including garbage input.
-- **I2 Fail-closed:** malformed input or a crashing rule yields `ERROR`, never `PASS`.
-- **I3 Monotone:** the verdict is a function of max severity, and appending a violation only adds findings.
-- **I4 Deterministic:** serial and parallel runs match, regardless of input order. Review sampling hashes `call_id`.
-- **I5 No raw PII** appears in any output.
+Edge cases: calling-hour boundaries, UTC offsets, polite "bataiye **na**", conditional threats, honest "main insaan nahi hoon", uniformly loud agents, turn-taking vs interruption.
 
-Edge cases covered: 07:59:59 / 19:00:00 boundaries, customer-local UTC offsets, "no one" vs. digits, PII spoken by the customer, "are you human?" not treated as an escalation, late transfers, negators in another clause, and hard-negative insertion (metamorphic).
+## 6. Empirical Benchmarks & Performance Metrics
+Environment: Docker, Python 3.12.8, 8 vCPU WSL2.
 
-## 6. Benchmarks (2 vCPU x86_64, Python 3.13)
-| | Calls/s | 100k calls |
+| | Calls/s | ≈ calls/day |
 |---|---|---|
-| 1 worker | 3,714 | 27 s |
-| 2 workers | 6,731 | 15 s |
+| 1 worker | 1,351 | 117M |
+| 7 workers | 4,166 | 360M |
 
-Per-call latency: p50 ≈ 230 µs, p99 ≈ 550 µs.
+`make run` (build, 140 tests, demo) takes **109 s**. Multilingual turns cost ~2× English; audio DSP ~70 ms/recording.
 
-| Synthetic labelled set (40% violations) | Precision | Recall | FPR |
-|---|---|---|---|
-| dev (5k) | 1.00 | 1.00 | 0.00 |
-| holdout paraphrases + ASR fillers (20k) | 1.00 | 1.00 | 0.00 |
-| adversarial euphemism / Hinglish (5k) | 1.00 | **0.73** | 0.00 |
+| Synthetic labelled set | Precision | Recall |
+|---|---|---|
+| holdout, English (5k) | 1.00 | 1.00 |
+| multilingual holdout (2.5k; EN/Hinglish/Hindi, language-ID 100%) | 1.00 | 1.00 |
+| Hinglish holdout, **first run** | 0.868 | 0.966 |
+| adversarial: before → after multilingual | 1.00 | 0.73 → **0.81** |
+| 6 recorded calls (TTS voices) | 1.00 | 1.00 |
 
-The data is template-generated, so perfect in-distribution scores mean "no regressions", not real-world accuracy. The adversarial set exposes the real blind spot ("OTP bata dijiye"). The random PASS sample catches it, estimating a miss rate of 9.0% (Wilson 95% CI 4.4–17.4%). That is the signal for what to promote into new rules.
+Template data makes 1.00 mean "no regression", not real-world accuracy. The adversarial set is never tuned against; its remaining English euphemisms are tier 2's job. The ranking surfaces both planted drifting agents (≈1.8× violation rate), and only them.
 
-## 7. Trade-Offs & Scalability
-- Lexical rules trade recall on novel phrasing for determinism and cost.
-- Treating commas as clause boundaries fixed threat recall, but "we will not, under any circumstances, contact…" may now be a false positive.
-- **At 10× (1M calls/day):** CPU is not the limit (one core handles about 300M a day). The bottlenecks are single-file JSONL I/O and linearly growing tier-2 volume. The fix: Kafka consumers partitioned by `call_id`, Parquet results, risk-ranked sampling, and Hindi normalization.
+## 7. Trade-Off Analysis & Scalability Limits
+- Lexicons trade recall on novel phrasing for determinism; a new language is a lexicon plus negation rules, not a model.
+- Comma clause boundaries can over-split ("we will not, under any circumstances, …").
+- **At 10×:** CPU isn't the limit. Bottlenecks: single-file JSONL I/O, linear tier-2 volume, pure-Python audio DSP, and the 2× multilingual regex cost. Fix: Kafka partitioned by `call_id`, Parquet, risk-ranked sampling, DSP at the recorder (C/numpy), an Aho-Corasick prefilter before the regexes.
 
 ## 8. AI Assistance Audit Log
-**Tool:** Claude (Anthropic) for design, code, tests and docs. Every change was reviewed.
-- **Negation scope:** the generated `negated()` stopped only at sentence punctuation, so "If you don't pay today, we will inform your employer" counted as negated. R06 recall was **0.52**. The labelled evaluation exposed it; the fix makes commas clause boundaries, with a regression test.
-- **Dead PAN detection:** the normalizer re-joined tokens with spaces (`abcpe 1234 f`), so the PAN regex never matched. A unit test failed; the fix is a whitespace-preserving tokenizer.
-- **Wrong test assumption:** an order-independence test assumed malformed lines had stable IDs. They are positional by design, so the test was corrected.
+**Tool:** Claude (Anthropic) for design, code, tests, dashboard and documentation drafts. Every change was reviewed.
+- **Negation scope:** generated `negated()` stopped only at sentences, so "If you don't pay, we will inform your employer" counted as negated (R06 recall **0.52**). Fix: clause boundaries plus a regression test.
+- **Multilingual layer:** the first holdout run exposed English look-back negation applied inside Hindi sentences ("risk-free **nahi** hote" flagged; R07 precision 0.17) and unmodelled light verbs ("ignore **kar** do"). AI also listed "the" (Hindi past tense) as a Hinglish marker; the language-ID test caught it.
+- **Performance:** profiling found `functools.cached_property` (locks per access on 3.11) as the hotspot; slotted views made the audit **2.2× faster** (same-machine A/B).

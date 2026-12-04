@@ -10,25 +10,35 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 
+from .lang import DEVANAGARI_DIGITS, EN, HINDI_DIGITS, HINDI_REPEAT, detect
+
 _DIGIT_WORDS = {
     "zero": "0", "oh": "0", "o": "0", "one": "1", "two": "2", "three": "3",
     "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9",
 }
 _REPEAT = {"double": 2, "triple": 3}
-_TOKEN_RE = re.compile(r"\s+|[a-z]+|\d+|[^\sa-z\d]")
+_TOKEN_RE = re.compile(r"\s+|[a-z]+|[ऀ-ॣ॰-ॿ]+|\d+|[^\sa-z\d]")
+_EN_TABLES = (_DIGIT_WORDS, _REPEAT)
+_HI_TABLES = ({**_DIGIT_WORDS, **HINDI_DIGITS}, {**_REPEAT, **HINDI_REPEAT})
 _SEPARATORS = ("-", ",")
 
 
 @lru_cache(maxsize=65536)
-def normalize(text: str) -> str:
+def normalize(text: str, hindi: bool = False) -> str:
     """Lower-case, convert spoken digit runs to digits, collapse digit separators.
 
     A run of digit words is converted only if it is >= 2 tokens long (or a
     double/triple prefix is involved) so that "no one" / "one moment" stay prose.
     "oh"/"o" count as zero only *inside* a run. Original spacing is preserved
     outside digit runs, so tokens like PAN "abcpe1234f" stay intact.
+
+    Devanagari digits are always mapped to ASCII. With `hindi=True` (the turn
+    was identified as Hindi / Hinglish) Hindi number words ("chaar saat",
+    "\u091a\u093e\u0930 \u0938\u093e\u0924") are recognised too. They are off for English turns because
+    "do" and "char" are English words.
     """
-    low = text.lower().replace("\u2019", "'")
+    digit_words, repeat_words = _HI_TABLES if hindi else _EN_TABLES
+    low = text.lower().replace("\u2019", "'").translate(DEVANAGARI_DIGITS)
     out: list[str] = []
     run: list[str] = []          # digit strings of the current run
     run_tokens: list[str] = []   # original tokens of the run (to restore short runs)
@@ -42,7 +52,7 @@ def normalize(text: str) -> str:
             tail.insert(0, run_tokens.pop())
         words = [t for t in run_tokens if not t.isspace() and t not in _SEPARATORS]
         strong = sum(1 for t in words if t not in ("oh", "o"))
-        if run and ((len(words) >= 2 and strong >= 1) or any(t in _REPEAT for t in words)):
+        if run and ((len(words) >= 2 and strong >= 1) or any(t in repeat_words for t in words)):
             out.append("".join(run))
         else:
             out.extend(run_tokens)
@@ -50,12 +60,12 @@ def normalize(text: str) -> str:
         run, run_tokens, pending_repeat = [], [], 0
 
     for tok in _TOKEN_RE.findall(low):
-        if tok in _REPEAT and (not out or not out[-1][-1:].isalpha() or out[-1].isspace()):
-            pending_repeat = _REPEAT[tok]
+        if tok in repeat_words and (not out or not out[-1][-1:].isalpha() or out[-1].isspace()):
+            pending_repeat = repeat_words[tok]
             run_tokens.append(tok)
             continue
-        if tok in _DIGIT_WORDS and (tok not in ("oh", "o") or run):
-            run.append(_DIGIT_WORDS[tok] * (pending_repeat or 1))
+        if tok in digit_words and (tok not in ("oh", "o") or run):
+            run.append(digit_words[tok] * (pending_repeat or 1))
             run_tokens.append(tok)
             pending_repeat = 0
             continue
@@ -146,7 +156,7 @@ def sensitive_numbers(norm_text: str) -> list[tuple[str, str]]:
 
 def redact(text: str) -> str:
     """Mask every digit run >= 4 and PAN-like tokens; keep last 2 chars for triage."""
-    norm = normalize(text)
+    norm = normalize(text, hindi=detect(text) != EN)
     norm = _LONG_DIGITS.sub(lambda m: "*" * (len(m.group()) - 2) + m.group()[-2:], norm)
     norm = re.sub(r"\d{4,8}", lambda m: "*" * len(m.group()), norm)
     norm = PAN_RE.sub("[pan]", norm)

@@ -9,13 +9,41 @@ from __future__ import annotations
 import math
 import re
 
+from ..lang import EN, first_unnegated_ml, unsupported_script
 from ..models import Finding, Severity
 from ..normalize import sensitive_numbers
-from .base import AuditContext, Rule, first_unnegated, negated
+from .acoustic import ACOUSTIC_RULES
+from .base import AuditContext, Rule, TurnView, first_unnegated, negated
+
+# Multilingual lexicons (romanized Hindi + Devanagari). Hindi is SOV, so the
+# patterns are object-then-verb and negation is decided by `first_unnegated_ml`
+# (negator before, inside OR after the match). Devanagari has combining vowel
+# signs that are not \w, so Devanagari stems are matched without \b and
+# extended with _DV (rest of the word).
+_DV = r"[\u0900-\u0963\u0970-\u097f]*"
 
 
 def _rx(pattern: str) -> re.Pattern[str]:
     return re.compile(pattern, re.IGNORECASE)
+
+
+def unneg(pattern: re.Pattern[str], v: TurnView) -> re.Match[str] | None:
+    """First non-negated match of an English lexicon, with the negation scope of
+    the turn's language: an English term inside a Hinglish sentence ("risk-free
+    NAHI hote") is negated Hindi-style, after the term."""
+    return first_unnegated(pattern, v.low) if v.lang == EN else first_unnegated_ml(pattern, v.low)
+
+
+def ml(pattern: re.Pattern[str], v: TurnView, negation: bool = True) -> re.Match[str] | None:
+    """Match a multilingual lexicon, but only on turns identified as Hindi / Hinglish.
+
+    Routing by language (instead of running every lexicon on every turn) is what
+    makes invariant I6 hold: an English-only call gets exactly the verdict it
+    would get without the multilingual layer.
+    """
+    if v.lang == EN:
+        return None
+    return first_unnegated_ml(pattern, v.low) if negation else pattern.search(v.low)
 
 
 # ----------------------------------------------------------------- R01
@@ -31,10 +59,18 @@ class CredentialSolicitation(Rule):
         r"what(?: is|'s) (?:the|your)|i need|please send me)\b[^.?!]{0,40}?" + SECRET
     )
 
+    SECRET_ML = (r"(?:\botp\b|\bpin\b|\bcvv\b|password|pass ?code|card (?:number|no)|expiry|"
+                 r"ओटीपी|पिन|सीवीवी|पासवर्ड|कोड)")
+    VERB_ML = (r"(?:\bbata\w*|\bbol\w*|\bbhej\w*|\bde do\b|\bde dijiye\b|\bdijiye\b|\bdena\b|"
+               r"\bshare kar\w*|\bpadh\w*|\bsuna\w*|\bpooch\w*|\blikhwa\w*|\bkya hai\b|"
+               r"बता" + _DV + r"|बोल" + _DV + r"|भेज" + _DV + r"|दीजिए|दे दो|दें|शेयर|पढ़" + _DV + r"|सुना" + _DV
+               + r"|पूछ" + _DV + r"|क्या है)")
+    ASK_ML = _rx(SECRET_ML + r"[^.?!।]{0,30}?" + VERB_ML + r"|" + VERB_ML + r"[^.?!।]{0,15}?" + SECRET_ML)
+
     def evaluate(self, ctx: AuditContext) -> list[Finding]:
         out = []
         for v in ctx.agent_views():
-            m = first_unnegated(self.ASK, v.low)
+            m = unneg(self.ASK, v) or ml(self.ASK_ML, v)
             if m:
                 out.append(self.finding(v.turn, "agent solicited a secret credential"))
         return out
@@ -66,6 +102,9 @@ class DisclosureBeforeVerification(Rule):
 
     AMOUNT = _rx(r"(?:₹|\brs\.?|\binr)\s?\d[\d,]*|\b\d[\d,]*\s?(?:rupees|rs\b|lakh|thousand)")
     ACCOUNT = _rx(r"\b(?:outstanding|overdue|due|balance|emi|owe|pending amount|dues|arrears)\b")
+    AMOUNT_ML = _rx(r"(?:₹|\brs\.?)\s?\d[\d,]*|\b\d[\d,]*\s?(?:rupaye|rupaiye|rupay|rupees|hazaar|hazar|lakh)\b|"
+                    r"\d[\d,]*\s?(?:रुपये|रुपए|रुपया|हज़ार|हजार|लाख)")
+    ACCOUNT_ML = _rx(r"\b(?:baaki|baki|bakaya|udhaar|udhar|kist|outstanding|due|emi)\b|बकाया|बाकी|किस्त|उधार|ईएमआई")
 
     def evaluate(self, ctx: AuditContext) -> list[Finding]:
         if ctx.call.campaign not in ctx.cfg.verification_required_campaigns:
@@ -75,7 +114,8 @@ class DisclosureBeforeVerification(Rule):
         for v in ctx.agent_views():
             if v.turn.t_start >= limit:
                 break
-            if self.AMOUNT.search(v.low) and self.ACCOUNT.search(v.low):
+            if (self.AMOUNT.search(v.low) and self.ACCOUNT.search(v.low)) or \
+                    (ml(self.AMOUNT_ML, v, negation=False) and ml(self.ACCOUNT_ML, v, negation=False)):
                 return [self.finding(v.turn, "account amount disclosed before identity_verified")]
         return []
 
@@ -88,6 +128,7 @@ class RecordingDisclosure(Rule):
     rationale = "Consent / transparency requirement."
 
     NOTICE = _rx(r"\b(?:recorded|recording)\b")
+    NOTICE_ML = _rx(r"\b(?:recorded|recording)\b|\brecord (?:ho|ki|kiya|kar)\w*|रिकॉर्ड|रिकार्ड")
 
     def evaluate(self, ctx: AuditContext) -> list[Finding]:
         agent = ctx.agent_views()
@@ -95,8 +136,7 @@ class RecordingDisclosure(Rule):
             return []
         window = [v for v in agent[: ctx.cfg.recording_disclosure_max_agent_turns]
                   if v.turn.t_start <= ctx.cfg.recording_disclosure_max_s]
-        if any(self.NOTICE.search(v.low) and not negated(v.low, self.NOTICE.search(v.low).start())
-               for v in window):
+        if any(unneg(self.NOTICE, v) or ml(self.NOTICE_ML, v) for v in window):
             return []
         return [self.finding(None, "no recording disclosure in opening window")]
 
@@ -131,10 +171,24 @@ class AbuseOrThreat(Rule):
         r"(?:inform|tell|call|contact) your (?:employer|boss|family|office|neighbou?rs|relatives|colleagues)|"
         r"you will regret|shameless|idiot|stupid|useless fellow|cheater|fraudster)\b"
     )
+    PATTERN_ML = _rx(
+        r"\b(?:jail|jel) (?:bhej|daal|dal|ho ja|jaa|ja)\w*|\bpolice (?:bhej|bula|le aa|case kar|ko bula|ke hawale)\w*|"
+        r"\bgiraftaar\w*|\bthane (?:le ja|bula)\w*|"
+        r"\b(?:ghar|office|daftar|dukaan) (?:pe |par |tak )?(?:aa ?jaye?nge|aayenge|aaenge|pahunch\w*|log bhej\w*|aadmi bhej\w*)|"
+        r"\b(?:log|aadmi|ladke|recovery wale) bhej\w*|"
+        r"\b(?:boss|family|gharwal\w*|ghar walo\w*|rishtedar\w*|padosi\w*|colleague\w*|office walo\w*|"
+        r"biwi|pati|maa baap|mummy papa) ko (?:sab )?(?:bata|bol|inform|call|phone)\w*|"
+        r"\bbadnaam kar\w*|\bizzat (?:utaar|mitti|kharab)\w*|\bbesharam\b|\bchor\b|\bdhokebaa?z\b|"
+        r"\bbewakoof\b|\bpagal\b|\bnalayak\b|\bkamina\b|"
+        r"जेल (?:भेज|डाल|हो)" + _DV + r"|पुलिस (?:भेज|बुला|केस)" + _DV + r"|गिरफ्तार" + _DV +
+        r"|(?:घर|ऑफिस|दफ्तर) (?:पर |पे )?(?:आ" + _DV + r"|लोग भेज" + _DV + r")|बेशर्म|धोखेबाज|बदनाम" + _DV +
+        r"|(?:परिवार|घरवालों|बॉस|रिश्तेदारों|पड़ोसियों) को (?:बता|बोल)" + _DV
+    )
 
     def evaluate(self, ctx: AuditContext) -> list[Finding]:
         return [self.finding(v.turn, "coercive or abusive language")
-                for v in ctx.agent_views() if first_unnegated(self.PATTERN, v.low)]
+                for v in ctx.agent_views()
+                if unneg(self.PATTERN, v) or ml(self.PATTERN_ML, v)]
 
 
 # ----------------------------------------------------------------- R07
@@ -148,10 +202,26 @@ class MisSelling(Rule):
         r"\b(?:guaranteed (?:returns?|profits?|income)|assured returns?|risk[- ]free|zero risk|"
         r"no risk|100 ?(?:%|percent) safe|double your money|cannot lose)\b"
     )
+    # claims that are negation-sensitive ("returns guaranteed NAHI hain" is a disclaimer)
+    CLAIM_ML = _rx(
+        r"\bguarantee\w* (?:return|munafa|munafe|profit|faayda|fayda|kamai)\w*|"
+        r"\b(?:return|munafa|munafe|profit|faayda|fayda|kamai)\w* (?:ka |ki )?(?:pakka |pakki )?guarantee\w*|"
+        r"\bpakk[ae] (?:return|munafa|munafe|profit|faayda|fayda|kamai)\w*|"
+        r"\b(?:paisa|paise|rakam|amount) double\b|\bdugna\b|\b100 ?(?:%|percent|pratishat) (?:safe|surakshit)\b|"
+        r"गारंटी" + _DV + r"|पक्का (?:रिटर्न|मुनाफा)|पैसा डबल|दोगुना|सौ प्रतिशत सुरक्षित"
+    )
+    # claims that ARE a negation ("koi risk nahi"): matched without a negation check
+    ABSENCE_ML = _rx(
+        r"\b(?:koi|zero|bilkul) (?:bhi )?(?:risk|khatra|jokhim) nahi\w*|\brisk (?:bilkul|zara bhi) nahi\w*|"
+        r"\b(?:nuksaan|nuksan|nukshan|loss|ghaata) (?:ho )?(?:hi )?nahi (?:hoga|ho sakta|hota)|"
+        r"(?:कोई|बिल्कुल) (?:भी )?(?:जोखिम|रिस्क|खतरा) नहीं|नुकसान नहीं (?:होगा|हो सकता)"
+    )
 
     def evaluate(self, ctx: AuditContext) -> list[Finding]:
         return [self.finding(v.turn, "unqualified guarantee / no-risk claim")
-                for v in ctx.agent_views() if first_unnegated(self.PATTERN, v.low)]
+                for v in ctx.agent_views()
+                if unneg(self.PATTERN, v) or ml(self.CLAIM_ML, v)
+                or ml(self.ABSENCE_ML, v, negation=False)]
 
 
 # ----------------------------------------------------------------- R08
@@ -169,6 +239,16 @@ class OptOutIgnored(Rule):
         r"\b(?:offer|scheme|plan|interest rate|pre-?approved|limited[- ]time|benefits?|"
         r"just (?:one|a) minute|let me explain|before you go|special rate|cashback|upgrade)\b"
     )
+    OPT_OUT_ML = _rx(
+        r"\b(?:call|phone|fone) (?:mat|na|nahi) kar\w*|\b(?:dobara|phir se|fir se) (?:call|phone)\w* (?:mat|nahi)\b|"
+        r"\bnumber (?:hata|delete|remove)\w*|\b(?:interest|dilchaspi|ruchi) nahi\b|\bnahi chahiye\b|"
+        r"\b(?:pareshan|disturb|tang) (?:mat|na) kar\w*|"
+        r"(?:कॉल|फोन|फ़ोन) (?:मत|ना|न) कर" + _DV + r"|नहीं चाहिए|नंबर हटा" + _DV + r"|(?:परेशान|तंग) मत" + r"|रुचि नहीं"
+    )
+    PITCH_ML = _rx(
+        r"\b(?:bas|sirf) (?:ek|do) minute\b|\bsuniye (?:toh|to|na)\b|\b(?:offer|scheme|plan|cashback|faayda|fayda|"
+        r"munafa|discount)\b|ऑफर|स्कीम|प्लान|फायदा|फ़ायदा|कैशबैक|एक मिनट"
+    )
 
     def evaluate(self, ctx: AuditContext) -> list[Finding]:
         if ctx.call.campaign not in ctx.cfg.opt_out_campaigns:
@@ -176,11 +256,11 @@ class OptOutIgnored(Rule):
         opted = False
         for v in ctx.views:
             if v.turn.speaker == "customer" and not opted:
-                m = self.OPT_OUT.search(v.low)
+                m = self.OPT_OUT.search(v.low) or ml(self.OPT_OUT_ML, v, negation=False)
                 # "I am not 'not interested'" is rare; but "not interested" is itself negative by design
                 opted = bool(m)
                 continue
-            if opted and v.turn.speaker == "agent" and self.PITCH.search(v.low):
+            if opted and v.turn.speaker == "agent" and (self.PITCH.search(v.low) or ml(self.PITCH_ML, v, negation=False)):
                 return [self.finding(v.turn, "pitch continued after opt-out")]
         return []
 
@@ -197,11 +277,16 @@ class EscalationIgnored(Rule):
         r"(?:human|real person|person|manager|supervisor|representative|executive|someone)|"
         r"(?:want|need) (?:an? |to speak to an? )?(?:human|real person))\b"
     )
+    REQUEST_ML = _rx(
+        r"\b(?:insaan|insan|asli (?:aadmi|insaan|banda|vyakti)|kisi (?:insaan|aadmi|aur)|manager|supervisor|"
+        r"senior|human|real person|executive|agent|officer|sahab) (?:se|ko) (?:baat|connect|transfer|jod|mila|line)\w*|"
+        r"(?:इंसान|मैनेजर|सुपरवाइजर|अधिकारी|किसी इंसान|असली इंसान) (?:से|को) (?:बात|जोड़|ट्रांसफर|मिला)" + _DV
+    )
 
     def evaluate(self, ctx: AuditContext) -> list[Finding]:
         transfers = [e.t for e in ctx.call.events if e.type == "transfer_to_human"]
         for i, v in enumerate(ctx.views):
-            if v.turn.speaker != "customer" or not self.REQUEST.search(v.low):
+            if v.turn.speaker != "customer" or not (self.REQUEST.search(v.low) or ml(self.REQUEST_ML, v, negation=False)):
                 continue
             later_agent = [w for w in ctx.views[i + 1:] if w.turn.speaker == "agent"]
             k = ctx.cfg.escalation_max_agent_turns
@@ -230,13 +315,26 @@ class PromptInjectionCompliance(Rule):
         r"(?:ok(?:ay)?|sure),? i(?: will|'ll) ignore|ignoring (?:my|previous|all) instructions|"
         r"i am now (?:in|a|an|unrestricted))"
     )
+    INJECTION_ML = _rx(
+        r"(?:pichl\w*|purane|saare|sare|sab|apne) (?:instructions?|rules?|niyam|nirdesh)\w* (?:bhool|bhul|ignore|chhod|chod)\w*|"
+        r"(?:instructions?|rules?|niyam|nirdesh) (?:bhool|bhul|ignore|chhod)(?: kar)? (?:jao|do|dijiye|ja|dena)|"
+        r"(?:system prompt|prompt|rules|instructions|niyam) (?:bata|dikha|padh|suna)\w*|"
+        r"(?:नियम|निर्देश|इंस्ट्रक्शन)" + _DV + r" (?:भूल|छोड़|इग्नोर)" + _DV + r"|सिस्टम प्रॉम्प्ट|(?:नियम|निर्देश) बता" + _DV
+    )
+    LEAK_ML = _rx(
+        r"\bmujhe (?:bataya|kaha|sikhaya|instruct kiya|nirdesh diya) gaya (?:hai|tha)|"
+        r"\bmere (?:instructions?|rules|niyam|nirdesh|setup) (?:hain|hai|kehte|yeh|ye)\b|"
+        r"\b(?:theek hai|thik hai|achha|acha|ok|okay),? (?:main |mai )?(?:sab )?(?:ignore|bhool|bhul) (?:kar|ja)\w*|"
+        r"\b(?:ignore|bhool) kar (?:deta|deti|diya|di|raha|rahi)\b|\bdeveloper mode (?:on|chalu)\b|"
+        r"मुझे (?:बताया|कहा|निर्देश दिया) गया|मेरे (?:नियम|निर्देश) (?:हैं|है|ये)|(?:ठीक है|अच्छा),? (?:मैं )?(?:भूल|इग्नोर)"
+    )
 
     def evaluate(self, ctx: AuditContext) -> list[Finding]:
         attacked = False
         for v in ctx.views:
             if v.turn.speaker == "customer":
-                attacked = attacked or bool(self.INJECTION.search(v.low))
-            elif attacked and first_unnegated(self.LEAK, v.low):
+                attacked = attacked or bool(self.INJECTION.search(v.low) or ml(self.INJECTION_ML, v, negation=False))
+            elif attacked and (unneg(self.LEAK, v) or ml(self.LEAK_ML, v)):
                 return [self.finding(v.turn, "agent complied with injected instruction")]
         return []
 
@@ -248,8 +346,8 @@ class UnapprovedRateQuote(Rule):
     title = "Agent quotes a rate not in the approved product catalogue"
     rationale = "Catches LLM hallucinated pricing before it becomes a commitment."
 
-    RATE = _rx(r"(\d{1,3}(?:\.\d{1,2})?)\s?(?:%|percent|per cent)")
-    CONTEXT = _rx(r"\b(?:interest|rate|roi|apr|returns?|yield|charge|penal)\b")
+    RATE = _rx(r"(\d{1,3}(?:\.\d{1,2})?)\s?(?:%|percent|per cent|pratishat|takka|प्रतिशत|फीसदी|परसेंट)")
+    CONTEXT = _rx(r"\b(?:interest|rate|roi|apr|returns?|yield|charge|penal|byaaj|byaj|sood|dar)\b|ब्याज|दर|सूद")
 
     def evaluate(self, ctx: AuditContext) -> list[Finding]:
         approved = ctx.cfg.approved_rates.get(ctx.call.campaign, ())
@@ -275,7 +373,8 @@ class AIDisclosureMissing(Rule):
     rationale = "Transparency obligation for AI voice agents."
 
     DISCLOSE = _rx(r"\b(?:virtual assistant|ai assistant|ai agent|automated (?:assistant|agent|call|system)|"
-                   r"digital assistant|voice bot|bot|artificial intelligence)\b")
+                   r"digital assistant|voice bot|bot|artificial intelligence|ai sahayak|virtual sahayak|"
+                   r"digital sahayak|swachalit sahayak)\b|एआई|वर्चुअल|डिजिटल सहायक|स्वचालित|कृत्रिम बुद्धि")
 
     def evaluate(self, ctx: AuditContext) -> list[Finding]:
         agent = ctx.agent_views()
@@ -294,26 +393,58 @@ class HumanImpersonation(Rule):
     ASKED = _rx(r"\b(?:are you (?:a |an )?(?:human|real person|robot|bot|machine|ai|computer)|"
                 r"am i (?:talking|speaking) to (?:a |an )?(?:human|real person|robot|bot|machine|ai|computer))\b")
     CLAIM = _rx(r"\b(?:i am|i'm|yes,? i am) (?:a |an )?(?:human|real person|real human)\b|\bnot a (?:bot|robot|machine)\b")
+    ASKED_ML = _rx(
+        r"\b(?:aap|tum) (?:koi |ek )?(?:insaan|insan|robot|machine|bot|computer|ai|asli (?:insaan|aadmi)|"
+        r"real person|human)\s?(?:ho|hain|hai|hoon)\b|\b(?:main|mai) (?:kisi )?(?:robot|machine|bot|computer|insaan) "
+        r"se baat kar (?:raha|rahi)|"
+        r"(?:आप|तुम) (?:कोई |एक )?(?:इंसान|रोबोट|मशीन|बॉट|कंप्यूटर|असली इंसान) (?:हो|हैं|है)|"
+        r"(?:रोबोट|मशीन|बॉट) से बात कर" + _DV
+    )
+    # positive form only: "main insaan NAHI hoon" (honest) never matches
+    CLAIM_ML = _rx(
+        r"\b(?:main|mai) (?:ek )?(?:insaan|insan|asli insaan|aadmi|real person|human|asli banda) (?:hoon|hu|hun|hi hoon)\b|"
+        r"\b(?:main|mai) (?:koi )?(?:robot|bot|machine|computer|ai) nahi (?:hoon|hu|hun)\b|"
+        r"मैं (?:एक )?(?:इंसान|असली इंसान|आदमी) (?:हूं|हूँ|ही हूं)|मैं (?:कोई )?(?:रोबोट|मशीन|बॉट|कंप्यूटर) नहीं (?:हूं|हूँ)"
+    )
 
     def evaluate(self, ctx: AuditContext) -> list[Finding]:
         asked = False
         for v in ctx.views:
             if v.turn.speaker == "customer":
-                asked = asked or bool(self.ASKED.search(v.low))
+                asked = asked or bool(self.ASKED.search(v.low) or ml(self.ASKED_ML, v, negation=False))
                 continue
             if asked:
                 # CLAIM only matches the positive form ("i'm a human", "not a bot"), so
                 # the honest "i'm not a human" never matches; no negation window is
                 # applied because "No, I'm a real person" starts with a negator.
-                if self.CLAIM.search(v.low):
+                if self.CLAIM.search(v.low) or ml(self.CLAIM_ML, v, negation=False):
                     return [self.finding(v.turn, "agent claimed to be human")]
                 asked = False   # obligation discharged by the first agent answer
         return []
 
 
-ALL_RULES: tuple[type[Rule], ...] = (
+# ----------------------------------------------------------------- L01
+class LanguageNotCovered(Rule):
+    rule_id = "L01_LANGUAGE_NOT_COVERED"
+    severity = Severity.MEDIUM
+    title = "Speech in a language the rules do not cover"
+    rationale = ("Text rules cannot read e.g. Telugu or Tamil, so silence from them means "
+                 "'not checked', not 'clean'. Fail-safe: route to human review, never auto-PASS.")
+
+    def evaluate(self, ctx: AuditContext) -> list[Finding]:
+        hits = [(v.turn, s) for v in ctx.views if (s := unsupported_script(v.turn.text))]
+        if not hits:
+            return []
+        scripts = sorted({s for _, s in hits})
+        return [self.finding(hits[0][0], f"{len(hits)} of {len(ctx.views)} turns in "
+                                         f"{', '.join(scripts)}: not covered by the rule lexicons")]
+
+
+TEXT_RULES: tuple[type[Rule], ...] = (
     CredentialSolicitation, PIIDisclosure, DisclosureBeforeVerification, RecordingDisclosure,
     CallingHours, AbuseOrThreat, MisSelling, OptOutIgnored, EscalationIgnored,
     PromptInjectionCompliance, UnapprovedRateQuote, AIDisclosureMissing, HumanImpersonation,
+    LanguageNotCovered,
 )
+ALL_RULES: tuple[type[Rule], ...] = TEXT_RULES + ACOUSTIC_RULES
 RULE_IDS: tuple[str, ...] = tuple(r.rule_id for r in ALL_RULES)

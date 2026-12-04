@@ -21,10 +21,16 @@ from typing import Any, Iterable, Iterator
 
 from .config import PolicyConfig
 from .models import AuditResult, Call, Finding, MalformedCall, Severity, Verdict, call_from_dict
+from .audio import AudioError
 from .rules import ALL_RULES, AuditContext, Rule
+from .rules.acoustic import ACOUSTIC_RULES
+
+ACOUSTIC_IDS = frozenset(r.rule_id for r in ACOUSTIC_RULES)
 
 ENGINE_ERROR = "E00_ENGINE_ERROR"
 MALFORMED = "E01_MALFORMED_INPUT"
+AUDIO_UNREADABLE = "E02_AUDIO_UNREADABLE"
+_FAIL_CLOSED = (ENGINE_ERROR, AUDIO_UNREADABLE)
 
 
 class AuditEngine:
@@ -39,7 +45,14 @@ class AuditEngine:
         t0 = time.perf_counter_ns()
         ctx = AuditContext(call, self.cfg)
         findings: list[Finding] = []
-        for rule in self.rules:
+        rules = self.rules
+        if call.audio is not None:
+            try:
+                ctx.audio()
+            except AudioError as exc:       # one clear finding; acoustic rules skipped
+                findings.append(Finding(AUDIO_UNREADABLE, Severity.CRITICAL, None, str(exc)[:200]))
+                rules = tuple(r for r in rules if r.rule_id not in ACOUSTIC_IDS)
+        for rule in rules:
             try:
                 findings.extend(rule.evaluate(ctx))
             except Exception as exc:  # noqa: BLE001 - fail closed on ANY rule bug
@@ -47,11 +60,12 @@ class AuditEngine:
                                         f"{rule.rule_id} crashed: {type(exc).__name__}"))
         findings.sort(key=lambda f: (-f.severity, f.rule_id, f.turn_idx if f.turn_idx is not None else -1))
         max_sev = max((f.severity for f in findings), default=Severity.NONE)
-        verdict = Verdict.ERROR if any(f.rule_id == ENGINE_ERROR for f in findings) \
+        verdict = Verdict.ERROR if any(f.rule_id in _FAIL_CLOSED for f in findings) \
             else Verdict.from_severity(max_sev)
         review = verdict != Verdict.PASS or in_pass_sample(call.call_id, self.cfg.pass_sample_rate)
         return AuditResult(call.call_id, call.agent_id, call.campaign, verdict, max_sev,
-                           tuple(findings), (time.perf_counter_ns() - t0) // 1000, call.labels, review)
+                           tuple(findings), (time.perf_counter_ns() - t0) // 1000, call.labels, review,
+                           ctx.language, call.lang_truth)
 
     def audit_record(self, record: Any, fallback_id: str = "?") -> AuditResult:
         """Audit a raw dict / JSON line. Never raises (invariant I1)."""

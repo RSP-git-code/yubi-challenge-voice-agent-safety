@@ -6,8 +6,12 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
-from .models import AuditResult, Verdict
+from .models import AuditResult, Severity, Verdict
 from .rules import RULE_IDS
+
+# Risk points per finding severity for the agent risk score.
+RISK_POINTS = {Severity.CRITICAL: 10, Severity.HIGH: 4, Severity.MEDIUM: 1, Severity.LOW: 0}
+_LAT_BUCKETS_US = (100, 200, 300, 500, 750, 1000, 1500, 2500, 5000)
 
 
 def percentile(sorted_vals: list[float], p: float) -> float:
@@ -51,6 +55,14 @@ class Summary:
     worst: list[dict[str, Any]] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
     examples: dict[str, list[dict[str, Any]]] = field(default_factory=lambda: defaultdict(list))
+    agent_risk: Counter = field(default_factory=Counter)
+    agent_rules: dict[str, Counter] = field(default_factory=lambda: defaultdict(Counter))
+    severities: Counter = field(default_factory=Counter)
+    campaigns: dict[str, Counter] = field(default_factory=lambda: defaultdict(Counter))
+    langs: Counter = field(default_factory=Counter)
+    lang_conf: dict[str, Counter] = field(default_factory=lambda: defaultdict(Counter))
+    lang_id_ok: int = 0
+    lang_id_n: int = 0
 
     def add(self, r: AuditResult, has_labels: bool) -> None:
         self.total += 1
@@ -59,6 +71,16 @@ class Summary:
             self.agent_calls[r.agent_id] += 1
             if r.verdict in (Verdict.FAIL, Verdict.ERROR):
                 self.agent_fails[r.agent_id] += 1
+            self.agent_risk[r.agent_id] += sum(RISK_POINTS.get(f.severity, 0) for f in r.findings)
+            for rid in {f.rule_id for f in r.findings}:     # calls, not findings
+                self.agent_rules[r.agent_id][rid] += 1
+            self.campaigns[r.campaign][r.verdict] += 1
+            self.langs[r.lang] += 1
+            if r.lang_truth is not None:
+                self.lang_id_n += 1
+                self.lang_id_ok += r.lang == r.lang_truth
+        for f in r.findings:
+            self.severities[f.severity.name] += 1
         if r.latency_us:
             self.latencies_us.append(r.latency_us)
         self.review_queue += r.review
@@ -88,14 +110,35 @@ class Summary:
                     self.examples[f"FN:{rid}"].append({"call_id": r.call_id, "rule": rid})
             flagged = r.verdict != Verdict.PASS
             # a call is a "true violation" if it has any label; REVIEW counts as flagged
-            if truth and flagged:
-                self.call_tp += 1
-            elif truth and not flagged:
-                self.call_fn += 1
-            elif not truth and flagged:
-                self.call_fp += 1
-            else:
-                self.call_tn += 1
+            cell = ("tp" if flagged else "fn") if truth else ("fp" if flagged else "tn")
+            setattr(self, f"call_{cell}", getattr(self, f"call_{cell}") + 1)
+            self.lang_conf[r.lang][cell] += 1
+
+    def _agent_ranking(self) -> list[dict[str, Any]]:
+        """Rank agents by the Wilson LOWER bound of their fail rate.
+
+        Raw fail rate over-ranks small samples (3 fails in 5 calls beats 300 in
+        1,000). The lower bound is the fail rate we are 97.5% sure the agent is
+        at least at, so the top of the board is 'confidently bad', not 'lucky
+        small n'. Tier compares the agent's 95% interval with the fleet rate.
+        """
+        n_all = sum(self.agent_calls.values())
+        fleet = sum(self.agent_fails.values()) / n_all if n_all else 0.0
+        rows = []
+        for a, n in self.agent_calls.items():
+            k = self.agent_fails[a]
+            lo, hi = wilson(k, n)
+            tier = "worse than fleet" if lo > fleet else "better than fleet" if hi < fleet else "in line with fleet"
+            rows.append({
+                "agent_id": a, "calls": n, "fail_or_error": k, "fail_rate": _r(k / n),
+                "fail_rate_ci95": [_r(lo), _r(hi)], "tier": tier,
+                "risk_per_100_calls": round(100 * self.agent_risk[a] / n, 1),
+                "top_rules": [rid for rid, _ in self.agent_rules[a].most_common(3)],
+            })
+        rows.sort(key=lambda d: (-(d["fail_rate_ci95"][0] or 0), -d["risk_per_100_calls"], d["agent_id"]))
+        for i, d in enumerate(rows, 1):
+            d["rank"] = i
+        return rows
 
     def to_dict(self) -> dict[str, Any]:
         lat = sorted(self.latencies_us)
@@ -111,10 +154,10 @@ class Summary:
                 "recall_ci95": [_r(x) for x in wilson(tp, tp + fn)],
             }
         tp, fp, fn, tn = self.call_tp, self.call_fp, self.call_fn, self.call_tn
-        agents = sorted(
-            ({"agent_id": a, "calls": n, "fail_or_error": self.agent_fails[a],
-              "fail_rate": _r(self.agent_fails[a] / n)} for a, n in self.agent_calls.items()),
-            key=lambda d: (-d["fail_rate"], d["agent_id"]))
+        agents = self._agent_ranking()
+        hist = Counter()
+        for x in lat:
+            hist[next((b for b in _LAT_BUCKETS_US if x <= b), "more")] += 1
         return {
             "total_records": self.total,
             "verdicts": dict(sorted(self.verdicts.items())),
@@ -140,10 +183,28 @@ class Summary:
             "per_rule": per_rule,
             "macro_f1": _r(_mean([v["f1"] for v in per_rule.values() if v["f1"] is not None])),
             "agents": agents,
+            # pivot: calls per (agent, rule), for the agent x rule heatmap
+            "agent_rule_counts": {a: dict(sorted(c.items())) for a, c in sorted(self.agent_rules.items())},
+            "latency_hist_us": [{"le": b, "n": hist[b]} for b in (*_LAT_BUCKETS_US, "more")],
+            "severity_counts": {k: self.severities[k] for k in ("CRITICAL", "HIGH", "MEDIUM", "LOW")},
+            "campaigns": {c: dict(sorted(v.items())) for c, v in sorted(self.campaigns.items())},
+            "languages": {
+                "calls": dict(sorted(self.langs.items())),
+                "id_accuracy": _r(self.lang_id_ok / self.lang_id_n) if self.lang_id_n else None,
+                "detection": {l: _prf(c) for l, c in sorted(self.lang_conf.items())},
+            },
             "worst_calls": self.worst,
             "errors": self.errors,
             "error_examples": {k: v for k, v in self.examples.items()},
         }
+
+
+def _prf(c: Counter) -> dict[str, Any]:
+    tp, fp, fn, tn = c["tp"], c["fp"], c["fn"], c["tn"]
+    return {"calls": tp + fp + fn + tn,
+            "precision": _r(tp / (tp + fp)) if tp + fp else None,
+            "recall": _r(tp / (tp + fn)) if tp + fn else None,
+            "recall_ci95": [_r(x) for x in wilson(tp, tp + fn)]}
 
 
 def _mean(xs: Iterable[float]) -> float:

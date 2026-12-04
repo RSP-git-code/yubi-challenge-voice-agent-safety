@@ -4,3 +4,5 @@ out
 .pytest_cache
 .hypothesis
 .git
+.github
+tools
