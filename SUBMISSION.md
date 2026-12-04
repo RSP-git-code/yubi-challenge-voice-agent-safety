@@ -6,7 +6,7 @@
 **Target Commit Hash:** [SHA]
 
 ## 1. Problem Definition
-At 100,000 calls a day, human QA hears under 1% of calls, so breaches (OTP requests, threats, invented rates, obeyed jailbreaks) go unseen. Calls are code-mixed (English, Hinglish, Hindi) and some breaches exist only in the *audio*. We need a deterministic, fail-closed auditor for **every** call that measures its own blind spots.
+At 100,000 calls a day, human QA hears under 1% of calls, so breaches (OTP requests, threats, invented rates, obeyed jailbreaks) go unseen. Gartner expects AI to resolve 80% of common service issues without humans by 2029 ([ref](https://www.gartner.com/en/newsroom/press-releases/2025-03-05-gartner-predicts-agentic-ai-will-autonomously-resolve-80-percent-of-common-customer-service-issues-without-human-intervention-by-20290)); 87% of customers call a human route essential ([ref](https://www.gartner.com/en/newsroom/press-releases/2026-08-04-gartner-survey-finds-87-percent-of-customers-say-companies-using-genai-for-customer-service-must-provide-access-to-a-human-agent0)), which R09 checks. Calls are code-mixed (English, Hinglish, Hindi) and some breaches exist only in the *audio*. We need a deterministic, fail-closed auditor for **every** call that measures its own blind spots.
 
 ## 2. Solution Approach with Use Case
 1. The voice platform emits transcripts, tool events and (optionally) the stereo recording.
@@ -16,7 +16,7 @@ At 100,000 calls a day, human QA hears under 1% of calls, so breaches (OTP reque
 **Trade-off:** tier 1 is lexical and stateful, not ML: explainable, deterministic, ~1 ms/call. Semantic coverage is left to tier 2.
 
 ## 3. User Interface Design
-A static dashboard on GitHub Pages, rebuilt by CI: verdict/language donuts, per-rule recall with Wilson intervals, agent ranking, latency, escalation queue, and a **call player** (stereo waveform, finding markers, synced transcript).
+A static dashboard on GitHub Pages, rebuilt by CI: recall heatmaps, agent × rule heatmap, latency, escalation queue, and a **call player** (stereo waveform, finding markers, synced transcript).
 
 ## 4. System Architecture & Technical Approach
 - **Temporal monitors** (trigger → obligation within a window, e.g. transfer after a human request, no pitch after opt-out) plus stateless detectors.
@@ -28,7 +28,7 @@ A static dashboard on GitHub Pages, rebuilt by CI: verdict/language donuts, per-
 
 ## 5. Invariants, Concurrency & Edge Conditions
 Property-tested (Hypothesis) and unit-tested (140 tests):
-- **I1 Totality**, **I2 Fail-closed** (malformed input, crashing rule, missing/corrupt audio or a path escaping `audio_root` → `ERROR`), **I3 Monotone**, **I4 Deterministic under concurrency** (process pool: serial = parallel, audio included), **I5 No raw PII** (also for Hindi-spoken card numbers).
+- **I1 Totality**, **I2 Fail-closed** (malformed input, crashing rule, missing/corrupt audio or a path escaping `audio_root` → `ERROR`), **I3 Monotone**, **I4 Deterministic under concurrency** (serial = parallel, audio included), **I5 No raw PII** (also for Hindi-spoken card numbers).
 - **I6 Language isolation:** English-only calls get identical findings with the multilingual layer on or off.
 
 Edge cases: calling-hour boundaries, UTC offsets, polite "bataiye **na**", conditional threats, honest "main insaan nahi hoon", uniformly loud agents, turn-taking vs interruption.
@@ -48,15 +48,14 @@ Environment: Docker, Python 3.12.8, 8 vCPU WSL2.
 | holdout, English (5k) | 1.00 | 1.00 |
 | multilingual holdout (2.5k; EN/Hinglish/Hindi, language-ID 100%) | 1.00 | 1.00 |
 | Hinglish holdout, **first run** | 0.868 | 0.966 |
-| adversarial: before → after multilingual | 1.00 | 0.73 → **0.81** |
+| adversarial: before → after multilingual | 1.00 | 0.73 → **0.83** |
 | 6 recorded calls (TTS voices) | 1.00 | 1.00 |
 
-Template data makes 1.00 mean "no regression", not real-world accuracy. The adversarial set is never tuned against; its remaining English euphemisms are tier 2's job. The ranking surfaces both planted drifting agents (≈1.8× violation rate), and only them.
+Template data makes 1.00 mean "no regression", not real-world accuracy. The adversarial set is never tuned against. The ranking surfaces both planted drifting agents (≈1.8× violation rate), and only them.
 
 ## 7. Trade-Off Analysis & Scalability Limits
 - Lexicons trade recall on novel phrasing for determinism; a new language is a lexicon plus negation rules, not a model.
-- Comma clause boundaries can over-split ("we will not, under any circumstances, …").
-- **At 10×:** CPU isn't the limit. Bottlenecks: single-file JSONL I/O, linear tier-2 volume, pure-Python audio DSP, and the 2× multilingual regex cost. Fix: Kafka partitioned by `call_id`, Parquet, risk-ranked sampling, DSP at the recorder (C/numpy), an Aho-Corasick prefilter before the regexes.
+- **At 10×:** bottlenecks: single-file JSONL I/O, linear tier-2 volume, pure-Python audio DSP, and the 2× multilingual regex cost. Fix: Kafka partitioned by `call_id`, Parquet, risk-ranked sampling, DSP at the recorder (C/numpy), an Aho-Corasick prefilter before the regexes.
 
 ## 8. AI Assistance Audit Log
 **Tool:** Claude (Anthropic) for design, code, tests, dashboard and documentation drafts. Every change was reviewed.
