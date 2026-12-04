@@ -1,8 +1,16 @@
 # VoiceGuard
 
-*An AI voice agent makes 100,000 calls a day. Who checks the other 99%?*
+*An AI voice agent makes 100,000 calls a day. Human QA can listen to about 1,000 of them. Who checks the rest?*
 
 **Yubi Engineering Campus Challenge, Problem 4: AI Voice Agent Safety & Invariant Verification**
+
+### Why this matters
+
+Companies are handing customer conversations to AI agents, often with no human on the call. Gartner predicts that by 2029 agentic AI will resolve 80% of common customer service issues **without human intervention** ([Gartner, 2025](https://www.gartner.com/en/newsroom/press-releases/2025-03-05-gartner-predicts-agentic-ai-will-autonomously-resolve-80-percent-of-common-customer-service-issues-without-human-intervention-by-20290)). Customers are uneasy: 64% would prefer companies didn't use AI for customer service, and the top worry (60%) is that AI makes it harder to reach a human ([Gartner, 2024](https://www.gartner.com/en/newsroom/press-releases/2024-07-09-gartner-survey-finds-64-percent-of-customers-would-prefer-that-companies-didnt-use-ai-for-customer-service)). In 2026, 87% said a way to reach a human agent is essential ([Gartner, 2026](https://www.gartner.com/en/newsroom/press-releases/2026-08-04-gartner-survey-finds-87-percent-of-customers-say-companies-using-genai-for-customer-service-must-provide-access-to-a-human-agent0)).
+
+When the human leaves the call, nobody is listening if the agent asks for an OTP, invents an interest rate, or keeps talking after the customer says "let me speak to a person". VoiceGuard puts a checker back on **every** call and brings in a person only when a call needs one. Rule R09 catches the late human fallback itself: a customer asks for a human and is not transferred within 2 agent turns.
+
+### What it does
 
 **VoiceGuard** audits every call an autonomous voice agent makes. It reads the **transcript** against 13 policy and safety rules (OTP phishing, reading out card numbers, threats, mis-selling, obeying a jailbreak, pretending to be human, calling hours, consent and more) and, when the call has a stereo **recording**, listens for 4 problems a transcript cannot show (dead air, talking over the customer, shouting, and agent speech missing from the transcript).
 
