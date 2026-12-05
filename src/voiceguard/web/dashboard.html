@@ -173,7 +173,7 @@ table.hm td.tot{background:transparent;color:var(--ink);text-align:right;font-we
 
 <section id="languages">
  <h2>Multilingual detection</h2>
- <p class="sub">Indian voice traffic is code-mixed. Each turn is language-identified, then routed to English or Hindi lexicons
+ <p class="sub">Indian voice traffic is code-mixed. <b>Hinglish</b> = Hindi typed in English letters ("OTP bata dijiye"); <b>Hindi</b> = Hindi in its own Devanagari script ("ओटीपी बताइए"). Each turn is language-identified, then routed to English or Hindi lexicons
   with the right negation scope (Hindi is verb-final: "OTP kisi ko <b>mat</b> batana" is a warning, not a request).
   Speech in a language the rules cannot read yet (Telugu, Tamil, Kannada, Malayalam, Bengali, Gujarati, Punjabi, Odia, Urdu)
   is detected by its script and sent to human review (rule L01): an unread call is never counted as clean.</p>
@@ -249,7 +249,7 @@ const pct = (x, d = 1) => x == null ? "–" : (100 * x).toFixed(d) + "%";
 const f3 = x => x == null ? "–" : x.toFixed(3);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const V = {PASS:{c:"var(--good)",i:"✓"}, REVIEW:{c:"var(--warning)",i:"◐"}, FAIL:{c:"var(--critical)",i:"✕"}, ERROR:{c:"var(--serious)",i:"!"}};
-const LANG = {en:{c:"var(--s1)",n:"English"}, hinglish:{c:"var(--s2)",n:"Hinglish"}, hi:{c:"var(--s3)",n:"Hindi (Devanagari)"}};
+const LANG = {en:{c:"var(--s1)",n:"English"}, hinglish:{c:"var(--s2)",n:"Hinglish"}, hi:{c:"var(--s3)",n:"Hindi"}};
 const badge = v => `<span class="badge b-${v}"><i>${V[v].i}</i>${v}</span>`;
 const sev = s => `<span class="sev">${esc(s)}</span>`;
 
@@ -577,7 +577,7 @@ function renderThroughput() {
     <div class="tile"><div class="k">Needed for ${fmtInt(PER_DAY)} calls/day</div><div class="v">${(PER_DAY / 86400).toFixed(1)}/s</div><div class="d">average rate</div></div>
     <div class="tile"><div class="k">A whole day's calls, audited in</div><div class="v">${Math.round(PER_DAY / one)} s</div><div class="d">on one CPU core</div></div>
     <div class="tile"><div class="k">Spare capacity on one core</div><div class="v">${fmtInt(Math.round(one * 86400 / PER_DAY))}×</div><div class="d">the required rate</div></div></div>
-    <p class="note">Plain reading: one ordinary CPU core checks a full day of Yubi-scale traffic in about a minute, so the auditor can run on every call as it ends.</p>`);
+    <p class="note">Plain reading: one ordinary CPU core checks a full day of traffic (100,000 calls) in about a minute, so the auditor can run on every call as it ends.</p>`);
   const e = D.bench.env || {};
   $("#envNote").textContent = `Benchmark: ${fmtInt(D.bench.calls)} holdout calls · Python ${e.python} · ${e.platform} · ${e.cpus} logical CPUs (${e.machine}). Stdlib only, no runtime dependencies.`;
   host.insertAdjacentHTML("beforeend", tableView([{h: "Workers", n: 1, k: "w"}, {h: "Calls/s", n: 1, f: r => fmtInt(Math.round(r.calls_per_s))}, {h: "Wall (s)", n: 1, k: "wall_s"}], rows));

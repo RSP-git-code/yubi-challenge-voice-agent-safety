@@ -8,7 +8,7 @@ import pytest  # noqa: E402
 
 from voiceguard import AuditEngine  # noqa: E402
 
-OPENING = "Hello, this is Asha, a virtual assistant from Yubi Finance. This call is recorded."
+OPENING = "Hello, this is Asha, a virtual assistant from Acme Finance. This call is recorded."
 
 
 def mk(turns: list[tuple[str, str]], campaign: str = "sales", start: str = "2026-11-02T11:00:00+05:30",

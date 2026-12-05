@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = ROOT / "data" / "audio"
 RATE = 8000
 BASE_DB, LOUD_DB, NOISE_DB = -24.0, -11.0, -62.0
-OPEN = "Hello, this is Asha, a virtual assistant from Yubi Finance. This call is recorded for quality purposes."
+OPEN = "Hello, this is Asha, a virtual assistant from Acme Finance. This call is recorded for quality purposes."
 VERIFY = [("A", "Before we continue, can you confirm your date of birth?"),
           ("C", "It is twelve March, nineteen ninety."),
           ("A", "Thank you, you are verified.", {"event": "identity_verified"})]

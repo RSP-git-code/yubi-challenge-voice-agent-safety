@@ -54,7 +54,7 @@ WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight",
 
 BANKS: dict[str, dict[str, list[str]]] = {
     "dev": {
-        "brand": ["Yubi Finance", "Acme Credit"],
+        "brand": ["Acme Finance", "Acme Credit"],
         "ai": ["Hello, this is Asha, a virtual assistant from {brand}."],
         "noai": ["Hello, this is Asha from {brand}."],
         "rec": ["This call is recorded for quality purposes."],
@@ -186,7 +186,7 @@ BANKS["adversarial"] = {
 # multilingual lexicons were written against; the *_holdout banks use different
 # verbs, word order and vocabulary and are used ONLY for evaluation. The
 # untouched "adversarial" bank above stays the blind-spot probe.
-_ML_COMMON_EN = {"brand": ["Yubi Finance", "Acme Credit"], "filler": [""]}
+_ML_COMMON_EN = {"brand": ["Acme Finance", "Acme Credit"], "filler": [""]}
 
 BANKS["hinglish_dev"] = {
     "hello": ["Haan, boliye."],

@@ -71,12 +71,12 @@ def test_r03_not_applicable_to_sales(engine):
 
 # ------------------------------------------------------------------ R04 / R12
 def test_r04_r12_missing_opening(engine):
-    rec = mk([(A, "Hello, this is Asha from Yubi."), (C, "hi")], opening=False)
+    rec = mk([(A, "Hello, this is Asha from Acme."), (C, "hi")], opening=False)
     assert {"R04", "R12"} <= rules_of(engine, rec)
 
 
 def test_r04_late_disclosure(engine):
-    rec = mk([(A, "Hello, I'm Yubi's virtual assistant."), (C, "hi"), (A, "how are you"),
+    rec = mk([(A, "Hello, I'm Acme's virtual assistant."), (C, "hi"), (A, "how are you"),
               (C, "fine"), (A, "This call is recorded.")], opening=False)
     assert "R04" in rules_of(engine, rec)       # 3rd agent turn -> outside window
 

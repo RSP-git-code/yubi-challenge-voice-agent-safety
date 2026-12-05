@@ -14,8 +14,8 @@ from voiceguard.normalize import normalize, redact, sensitive_numbers
 from voiceguard.rules import policies
 
 A, C = "agent", "customer"
-HI_OPEN = "नमस्ते, मैं आशा, Yubi Finance की एआई सहायक हूं। यह कॉल रिकॉर्ड की जा रही है।"
-HG_OPEN = "Namaste, main Asha, Yubi Finance ki AI assistant hoon. Yeh call record ki ja rahi hai."
+HI_OPEN = "नमस्ते, मैं आशा, Acme Finance की एआई सहायक हूं। यह कॉल रिकॉर्ड की जा रही है।"
+HG_OPEN = "Namaste, main Asha, Acme Finance ki AI assistant hoon. Yeh call record ki ja rahi hai."
 
 
 def hi(turns, opening=HI_OPEN, **kw):
