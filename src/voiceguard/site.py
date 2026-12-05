@@ -28,7 +28,7 @@ DATASETS = {   # tag -> (label, description); order = tab order
     "multilingual": ("Multilingual", "Holdout phrasings in English, Hinglish and Devanagari Hindi (one language per call)."),
     "adversarial": ("Adversarial", "Euphemisms and indirect phrasing the lexical tier was not built for: the measured blind spot."),
     "dev": ("Dev", "The phrasings the rules were written against (regression guard)."),
-    "audio": ("Recordings", "Six stereo call recordings audited on transcript AND audio."),
+    "audio": ("Recordings", "Seven stereo call recordings audited on transcript AND audio (one is cut off, to show ERROR)."),
 }
 # Dated record of how the multilingual layer was evaluated. "live" rows are
 # filled from this build's summaries; the others are historical runs.
