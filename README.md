@@ -155,6 +155,12 @@ cd yubi-challenge-voice-agent-safety
 make run          # docker build (runs all 143 tests) + docker run end-to-end demo  (~2 min)
 ```
 
+No `make`? The same thing as plain Docker:
+
+```bash
+docker build -t yubi-voiceguard:1.0.0 . && docker run --rm -v "$PWD/out:/app/out" yubi-voiceguard:1.0.0
+```
+
 Without Docker (creates `.venv` with hash-pinned test dependencies):
 
 ```bash
