@@ -1,6 +1,6 @@
-"""Build the demo call recordings in data/audio/ (run once, outputs are committed).
+"""Build the demo call recordings in src/data/audio/ (run once, outputs are committed).
 
-    python tools/make_demo_audio.py
+    python src/tools/make_demo_audio.py
 
 Voices come from Windows SAPI text-to-speech (Zira = agent, David = customer),
 so this generator needs Windows. The audit itself is cross-platform and only
@@ -25,8 +25,8 @@ import wave
 from array import array
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-OUT_DIR = ROOT / "data" / "audio"
+DATA = Path(__file__).resolve().parents[1] / "data"   # src/data
+OUT_DIR = DATA / "audio"
 RATE = 8000
 BASE_DB, LOUD_DB, NOISE_DB = -24.0, -11.0, -62.0
 OPEN = "Hello, this is Asha, a virtual assistant from Acme Finance. This call is recorded for quality purposes."
@@ -176,7 +176,7 @@ def build(call: dict, clips: dict[str, Path], rnd: random.Random) -> dict:
 
 def main() -> int:
     if sys.platform != "win32":
-        print("needs Windows SAPI voices; the committed WAVs in data/audio/ are the output", file=sys.stderr)
+        print("needs Windows SAPI voices; the committed WAVs in src/data/audio/ are the output", file=sys.stderr)
         return 1
     with tempfile.TemporaryDirectory() as td:
         items, clips = [], {}
@@ -191,10 +191,10 @@ def main() -> int:
         synth(items)
         rnd = random.Random(2026)
         recs = [build(c, clips, rnd) for c in CALLS]
-    with open(ROOT / "data" / "audio_calls.jsonl", "w", encoding="utf-8") as fh:
+    with open(DATA / "audio_calls.jsonl", "w", encoding="utf-8") as fh:
         for r in recs:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
-    print(f"wrote {len(recs)} calls to {OUT_DIR} and data/audio_calls.jsonl")
+    print(f"wrote {len(recs)} calls to {OUT_DIR} and src/data/audio_calls.jsonl")
     return 0
 
 

@@ -16,7 +16,7 @@ from voiceguard.config import PolicyConfig
 from voiceguard.engine import iter_jsonl
 
 RATE = 8000
-DATA = Path(__file__).resolve().parents[1] / "data"
+DATA = Path(__file__).resolve().parents[1] / "src" / "data"
 
 
 def write_stereo(path: Path, dur: float, agent: list, customer: list, seed: int = 1, sampwidth: int = 2):

@@ -109,7 +109,7 @@ def _recordings(out: Path, data_dir: Path, site: Path) -> list[dict[str, Any]]:
     return recs
 
 
-def build_site(outdir: str | Path, site_dir: str | Path, data_dir: str | Path = "data",
+def build_site(outdir: str | Path, site_dir: str | Path, data_dir: str | Path = "src/data",
                repo: str | None = None) -> Path:
     out, site, data = Path(outdir), Path(site_dir), Path(data_dir)
     site.mkdir(parents=True, exist_ok=True)

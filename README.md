@@ -79,31 +79,31 @@ It is rebuilt by CI on every push to `main`, so every number on it comes from th
 
 Calls audited, recall on each test set, throughput and latency at a glance.
 
-<img width="100%" alt="Dashboard overview" src="docs/screenshots/overview.png" />
+<img width="100%" alt="Dashboard overview" src=".github/assets/screenshots/overview.png" />
 
 ### 2. What the verdicts mean
 
 Every call gets exactly one verdict, set by the most serious problem found in it.
 
-<img width="100%" alt="Verdict guide" src="docs/screenshots/verdicts.png" />
+<img width="100%" alt="Verdict guide" src=".github/assets/screenshots/verdicts.png" />
 
 ### 3. Call player
 
 Each recording is shown as a stereo waveform with the findings marked on it and the transcript alongside. Here a collections agent makes a threat (R06) **and** raises their voice 13 dB above their normal level (A03).
 
-<img width="100%" alt="Call player" src="docs/screenshots/call-player.png" />
+<img width="100%" alt="Call player" src=".github/assets/screenshots/call-player.png" />
 
 ### 4. Which agent breaks which rule
 
 One row per agent, one column per rule. A strong row means one bad agent; a strong column means a fleet-wide problem. The two agents that were planted to drift (agent-13 and agent-07) come out on top, and only they are marked worse than the fleet.
 
-<img width="100%" alt="Agent by rule heatmap" src="docs/screenshots/agent-rule-heatmap.png" />
+<img width="100%" alt="Agent by rule heatmap" src=".github/assets/screenshots/agent-rule-heatmap.png" />
 
 ### 5. Multilingual detection
 
 Calls by detected language, recall per language, and an evaluation log that includes the first, unflattering Hinglish run.
 
-<img width="100%" alt="Multilingual detection" src="docs/screenshots/languages.png" />
+<img width="100%" alt="Multilingual detection" src=".github/assets/screenshots/languages.png" />
 
 ### Results (one `make run`)
 
@@ -166,11 +166,11 @@ Everything is written to `out/`:
 
 ```bash
 PYTHONPATH=src python -m voiceguard generate --n 5000 --bank multilingual --out calls.jsonl   # dev|holdout|adversarial|multilingual|...
-PYTHONPATH=src python -m voiceguard audit --input data/sample_calls.jsonl --config config/policy.example.json
-PYTHONPATH=src python -m voiceguard audit --input data/audio_calls.jsonl --tag audio   # transcript + recordings
+PYTHONPATH=src python -m voiceguard audit --input src/data/sample_calls.jsonl --config src/config/policy.example.json
+PYTHONPATH=src python -m voiceguard audit --input src/data/audio_calls.jsonl --tag audio   # transcript + recordings
 PYTHONPATH=src python -m voiceguard site --outdir out                                # rebuild the website
 PYTHONPATH=src python -m voiceguard bench --n 100000 --workers 1,2,4
-python tools/make_demo_audio.py      # (Windows only) regenerate the demo recordings with built-in TTS
+python src/tools/make_demo_audio.py  # (Windows only) regenerate the demo recordings with built-in TTS
 ```
 
 ### Input format (one JSON object per line)
@@ -183,7 +183,7 @@ python tools/make_demo_audio.py      # (Windows only) regenerate the demo record
  "labels": []}
 ```
 
-`started_at` must carry the customer's UTC offset, because calling hours are local. `labels` and `lang` are optional ground truth used only for metrics. `audio` is an optional path (relative to the input file's folder, or `audio_root` in the config) to a 16-bit PCM WAV with the agent on the left channel and the customer on the right. All thresholds live in `config/policy.example.json`.
+`started_at` must carry the customer's UTC offset, because calling hours are local. `labels` and `lang` are optional ground truth used only for metrics. `audio` is an optional path (relative to the input file's folder, or `audio_root` in the config) to a 16-bit PCM WAV with the agent on the left channel and the customer on the right. All thresholds live in `src/config/policy.example.json`.
 
 ---
 
@@ -212,7 +212,7 @@ The invariants the tests prove:
 
 The audit runs in three stages: **audit every call** (tier 1), **route and review** what needs a person (tier 2), and **measure and publish** the results.
 
-![Architecture diagram](docs/architecture.svg)
+![Architecture diagram](.github/assets/architecture.svg)
 
 <details><summary><b>Execution flow (text version)</b></summary>
 
@@ -251,26 +251,35 @@ JSONL calls ──► strict parser ──► AuditContext ──► per-turn vi
 
 ### Repository Layout
 
+The repository follows the challenge's required structure:
+
 ```
-src/voiceguard/
-  models.py      immutable data model + strict parser
-  lang.py        language ID, Hindi number words, verb-final negation, uncovered-script detection
-  normalize.py   spoken-digit normalization, Luhn / Verhoeff / PAN validators, redaction
-  audio.py       WAV reader, voice activity, dead-air / talk-over / shouting / untranscribed detectors
-  rules/         13 transcript policies + L01 language guard (policies.py), 4 acoustic rules (acoustic.py)
-  engine.py      fail-closed, deterministic, parallel audit engine
-  generator.py   labelled synthetic data: dev / holdout / adversarial / Hinglish / Hindi
-  metrics.py     per-rule P/R/F1, Wilson intervals, agent ranking, language metrics, latency
-  site.py + web/ the dashboard website
-  report.py      plain per-dataset HTML report
-  cli.py         generate | audit | bench | site | demo
-tests/           unit, edge-case, property-based invariants, multilingual, audio, quality gates
-config/          example policy configuration (all thresholds)
-data/            sample input, audio_calls.jsonl + audio/*.wav (6 recordings)
-docs/            architecture diagram and dashboard screenshots
-tools/           make_demo_audio.py (demo recordings, Windows TTS), make_architecture_svg.py (this diagram)
-.github/         CI: tests → demo → deploy the dashboard to GitHub Pages
+yubi-challenge-voice-agent-safety/
+├── README.md               # architectural execution flow and run commands
+├── SUBMISSION.md           # problem definition, approach, technical write-up (required template)
+├── Dockerfile              # production container (python:3.12.8-slim, pinned)
+├── pyproject.toml          # package metadata   ┐ pinned lockfile:
+├── requirements-dev.lock   # hash-pinned deps   ┘ build reproducibility
+├── Makefile                # `make run`: the one-command build + run
+├── src/                    # modular codebase
+│   ├── voiceguard/         #   the audit engine (Python package)
+│   │   ├── models.py       #     immutable data model + strict parser
+│   │   ├── lang.py         #     language ID, Hindi number words, verb-final negation, uncovered scripts
+│   │   ├── normalize.py    #     spoken digits, Luhn / Verhoeff / PAN validators, redaction
+│   │   ├── audio.py        #     WAV reader, voice activity, dead air / talk-over / shouting / hidden speech
+│   │   ├── rules/          #     13 transcript policies + L01 language guard, 4 acoustic rules
+│   │   ├── engine.py       #     fail-closed, deterministic, parallel audit engine
+│   │   ├── generator.py    #     labelled synthetic data: dev / holdout / adversarial / Hinglish / Hindi
+│   │   ├── metrics.py      #     per-rule P/R/F1, Wilson intervals, agent ranking, latency
+│   │   ├── site.py + web/  #     the dashboard website
+│   │   └── cli.py          #     generate | audit | bench | site | demo
+│   ├── config/             #   example policy configuration (all thresholds)
+│   ├── data/               #   sample input + 6 call recordings (audio/*.wav)
+│   └── tools/              #   demo-recording and architecture-diagram generators
+└── tests/                  # unit, edge-case and invariant tests (140)
 ```
+
+`.github/` holds the CI workflow (tests → demo → GitHub Pages) and the images used in this README.
 
 The design rationale, trade-offs and scalability analysis are in [SUBMISSION.md](SUBMISSION.md).
 
@@ -299,5 +308,5 @@ The design rationale, trade-offs and scalability analysis are in [SUBMISSION.md]
 ## Credits & Disclaimer
 
 - **Data:** all calls, names, card and Aadhaar numbers are synthetic, generated by `generator.py`. "Acme Finance" in the demo calls is a fictional company; no real organisation's agents are depicted.
-- **Voices:** the six recordings were made with the built-in Windows text-to-speech voices (`tools/make_demo_audio.py`).
+- **Voices:** the six recordings were made with the built-in Windows text-to-speech voices (`src/tools/make_demo_audio.py`).
 - **AI assistance:** declared in the AI Assistance Audit Log in [SUBMISSION.md](SUBMISSION.md#8-ai-assistance-audit-log).

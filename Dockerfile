@@ -11,8 +11,6 @@ RUN pip install --require-hashes -r requirements-dev.lock
 COPY pyproject.toml ./
 COPY src ./src
 COPY tests ./tests
-COPY data ./data
-COPY config ./config
 
 # The build fails if any unit / edge-case / invariant test fails.
 RUN python -m pytest -q -p no:cacheprovider

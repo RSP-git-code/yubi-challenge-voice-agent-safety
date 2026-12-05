@@ -22,7 +22,7 @@ bench: .venv
 	PYTHONPATH=src .venv/bin/python -m voiceguard bench --n 100000 --workers 1,2,4
 
 audit-sample:
-	PYTHONPATH=src $(PY) -m voiceguard audit --input data/sample_calls.jsonl --outdir out --tag sample
+	PYTHONPATH=src $(PY) -m voiceguard audit --input src/data/sample_calls.jsonl --outdir out --tag sample
 
 clean:
 	rm -rf out .venv .pytest_cache

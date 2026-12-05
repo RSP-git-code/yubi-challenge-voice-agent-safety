@@ -5,6 +5,4 @@ out
 .hypothesis
 .git
 .github
-tools
-docs
-render.yaml
+src/tools

@@ -112,12 +112,12 @@ def main(argv: list[str] | None = None) -> int:
     st = sub.add_parser("site", help="build the static dashboard website from an output folder")
     st.add_argument("--outdir", default="out")
     st.add_argument("--site", default=None, help="default: <outdir>/site")
-    st.add_argument("--data", default="data")
+    st.add_argument("--data", default="src/data")
 
     d = sub.add_parser("demo", help="end-to-end: generate -> audit (4 text sets + recordings) -> bench -> site")
     d.add_argument("--outdir", default="out")
     d.add_argument("--n", type=int, default=5000)
-    d.add_argument("--data", default="data")
+    d.add_argument("--data", default="src/data")
 
     args = p.parse_args(argv)
     if args.cmd == "generate":

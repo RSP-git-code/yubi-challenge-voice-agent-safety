@@ -1,6 +1,6 @@
-"""Draws docs/architecture.svg (draw.io-style boxes, lanes and legend).
+"""Draws .github/assets/architecture.svg (draw.io-style boxes, lanes and legend).
 
-Usage: python tools/make_architecture_svg.py docs/architecture.svg
+Usage: python src/tools/make_architecture_svg.py .github/assets/architecture.svg
 """
 import sys
 from html import escape
