@@ -8,5 +8,6 @@
   "dead_air_max_s": 6.0,
   "talkover_min_overlap_s": 0.6,
   "shout_over_median_db": 8.0,
-  "untranscribed_min_s": 1.5
+  "untranscribed_min_s": 1.5,
+  "audio_transcript_slack_s": 1.0
 }

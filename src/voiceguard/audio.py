@@ -77,10 +77,16 @@ def read_wav(path: str | Path) -> tuple[int, list[array]]:
             n_ch, rate, n = w.getnchannels(), w.getframerate(), w.getnframes()
             if n_ch not in (1, 2):
                 raise AudioError(f"unsupported channel count {n_ch}")
-            raw = array("h")
-            raw.frombytes(w.readframes(n))
+            data = w.readframes(n)
     except (OSError, EOFError, wave.Error) as e:
         raise AudioError(f"cannot read audio: {type(e).__name__}") from None
+    # A cut-off upload keeps its original header: the wave module silently returns
+    # fewer frames (or a half sample, which array() rejects). Never audit a partial file.
+    if len(data) != n * n_ch * 2:
+        raise AudioError(f"recording is truncated: header promises {n / rate:.1f}s, "
+                         f"file holds {len(data) // (2 * n_ch) / rate:.1f}s")
+    raw = array("h")
+    raw.frombytes(data)
     if raw.itemsize != 2:                                   # pragma: no cover - exotic platforms
         raise AudioError("platform short is not 16-bit")
     if sys.byteorder == "big":                              # pragma: no cover

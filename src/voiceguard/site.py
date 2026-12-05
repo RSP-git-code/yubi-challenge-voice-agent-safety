@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
-from .audio import analyze, dead_air, untranscribed
+from .audio import AudioError, analyze, dead_air, untranscribed
 from .config import PolicyConfig
 from .normalize import normalize, redact
 from .rules import ALL_RULES
@@ -81,8 +81,11 @@ def _recordings(out: Path, data_dir: Path, site: Path) -> list[dict[str, Any]]:
         if res is None or not wav.exists():
             continue
         shutil.copyfile(wav, site / "audio" / wav.name)
-        feats = analyze(wav)
         turns = src["turns"]
+        try:
+            feats, unreadable = analyze(wav), None
+        except AudioError as exc:      # shown as such: the player draws no waveform for it
+            feats, unreadable = None, str(exc)
         findings = []
         for f in res["findings"]:
             t = f.get("t")
@@ -95,16 +98,18 @@ def _recordings(out: Path, data_dir: Path, site: Path) -> list[dict[str, Any]]:
                 flags.setdefault(f["turn_idx"], []).append(f["rule_id"])
         shown = [{"speaker": t["speaker"], "text": _shown(t["text"]), "t_start": t["t_start"],
                   "t_end": t["t_end"], "flags": flags.get(i, []), "hidden": False} for i, t in enumerate(turns)]
-        regions = [{"start": s, "end": e, "label": "dead air"} for s, e in dead_air(feats, cfg.dead_air_max_s)]
+        regions = [] if feats is None else             [{"start": s, "end": e, "label": "dead air"} for s, e in dead_air(feats, cfg.dead_air_max_s)]
         agent_spans = [(t["t_start"], t["t_end"]) for t in turns if t["speaker"] == "agent"]
-        for s, e in untranscribed(feats, agent_spans, cfg.untranscribed_min_s):
+        hidden = [] if feats is None else untranscribed(feats, agent_spans, cfg.untranscribed_min_s)
+        for s, e in hidden:
             regions.append({"start": s, "end": e, "label": "agent speech missing from transcript"})
             shown.append({"speaker": "agent", "text": "", "t_start": s, "t_end": e,
                           "flags": ["A04_UNTRANSCRIBED_AGENT_SPEECH"], "hidden": True})
         shown.sort(key=lambda t: t["t_start"])
         recs.append({"id": src["call_id"], "title": src.get("title", src["call_id"]), "about": src.get("about", ""),
-                     "verdict": res["verdict"], "duration": feats.duration, "audio": f"audio/{wav.name}",
-                     "envelope": feats.envelope, "findings": sorted(findings, key=lambda f: f["t"]),
+                     "verdict": res["verdict"], "audio": f"audio/{wav.name}", "unreadable": unreadable,
+                     "duration": feats.duration if feats else max((t["t_end"] for t in turns), default=0.0),
+                     "envelope": feats.envelope if feats else None, "findings": sorted(findings, key=lambda f: f["t"]),
                      "turns": shown, "regions": regions})
     return recs
 

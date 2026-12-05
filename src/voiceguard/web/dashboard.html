@@ -39,7 +39,7 @@ h2{font-size:18px;margin:0 0 4px}
 .lede{color:var(--ink2);max-width:780px;margin:0 0 20px}
 .sub{color:var(--ink2);margin:0 0 14px;font-size:13px}
 .grid{display:grid;gap:16px}
-.g2{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
+.g2{grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr))}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px 18px}
 .card h3{font-size:14px;margin:0 0 2px}
 .card .note{color:var(--ink2);font-size:12px;margin:0 0 10px}
@@ -115,15 +115,35 @@ footer{color:var(--ink2);font-size:12px;border-top:1px solid var(--border);paddi
 @media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])){
  --h1:#13294a;--h2:#0f4a96;--h3:#1b64be;--h4:#2c7fe0;--h5:#519ced;--h6:#84b9f3;--h7:#b6d5f8;--hl:#efefef;--hd:#0b0b0b}}
 :root[data-theme="dark"]{--h1:#13294a;--h2:#0f4a96;--h3:#1b64be;--h4:#2c7fe0;--h5:#519ced;--h6:#84b9f3;--h7:#b6d5f8;--hl:#efefef;--hd:#0b0b0b}
+.how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 10px;max-width:980px}
+.step{display:flex;gap:10px;align-items:flex-start;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--ink2)}
+.step b{color:var(--ink)}
+.step span{flex:none;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;display:grid;place-items:center;font-size:12.5px}
+.unread{border:1px solid var(--serious);border-left:4px solid var(--serious);border-radius:10px;padding:14px 16px;background:var(--wash);font-size:13px}
+.unread b{color:var(--ink)} .unread p{margin:6px 0 0;color:var(--ink2)}
 .hmwrap{overflow-x:auto}
+/* small screens: nothing may push the page sideways; wide tables scroll inside their card */
+.grid>*,.card{min-width:0}
+details.tv,#queueTable,#evalLog{overflow-x:auto}
+.seg{flex-wrap:wrap;max-width:100%}
+@media (max-width:600px){
+ main{padding:14px}
+ .bar{padding:10px 14px;gap:8px}
+ nav.sections{flex-wrap:nowrap;overflow-x:auto;margin-left:0;width:100%;scrollbar-width:none}
+ nav.sections a{white-space:nowrap}
+ h1{font-size:23px}
+ .vguide,.mini,.how{grid-template-columns:1fr}
+ .turn{grid-template-columns:54px 1fr}
+}
 table.hm{border-collapse:separate;border-spacing:2px;width:auto;font-size:12px}
 table.hm th{font-weight:500;color:var(--ink2);padding:4px 6px;border:0;white-space:nowrap;text-align:center}
 table.hm th.rl{text-align:right;color:var(--ink);font-weight:400}
+table.hm th.ds{cursor:pointer;border-radius:6px}table.hm th.ds:hover{background:var(--wash);color:var(--ink)}
 table.hm th.cur{color:var(--ink);font-weight:700;box-shadow:inset 0 -2px 0 var(--accent)}
 table.hm td{min-width:46px;height:28px;text-align:center;border:0;border-radius:4px;padding:2px 6px;
  font-variant-numeric:tabular-nums;color:var(--hl)}
 table.hm td.z{color:var(--ink2);background:transparent}
-table.hm td.na{color:var(--ink2);background:var(--wash);font-size:11px}
+table.hm td.na{color:var(--ink2);background:transparent;font-size:12px;opacity:.6}
 table.hm td.tot{background:transparent;color:var(--ink);text-align:right;font-weight:600}
 .c1{background:var(--h1)}.c2{background:var(--h2)}.c3{background:var(--h3)}
 .c4{background:var(--h4);color:var(--hd)!important}.c5{background:var(--h5);color:var(--hd)!important}
@@ -145,10 +165,18 @@ table.hm td.tot{background:transparent;color:var(--ink);text-align:right;font-we
 <div id="tip" role="tooltip"></div>
 <main>
 <section id="overview">
- <h1>Every call, every policy, audited in about a millisecond</h1>
- <p class="lede">VoiceGuard checks each AI voice-agent call against 13 policy rules on the transcript and 4 acoustic rules on the recording,
-  in English, Hinglish and Hindi; calls in languages it cannot read yet go to human review. Verdicts fail closed: bad input is an ERROR, never a PASS. Every number on this page is produced by
-  the repository's own pipeline (<code>make run</code>); evidence is PII-redacted.</p>
+ <h1>VoiceGuard: a safety auditor for AI voice-agent calls</h1>
+ <p class="lede">An automated system that checks <b>every</b> call an AI voice agent makes for policy violations, privacy breaches and unsafe
+  behaviour: asking for an OTP, reading out a card number, threats, mis-selling, obeying a jailbreak, ignoring "let me talk to a person",
+  dead air or shouting. Each problem comes with its evidence and the exact moment in the call. English, Hinglish and Hindi; about a
+  millisecond per call.</p>
+ <div class="how" aria-label="How it works">
+  <div class="step"><span>1</span><div><b>Read and listen</b><br>The transcript and, if present, the stereo recording of each call.</div></div>
+  <div class="step"><span>2</span><div><b>Check 18 rules</b><br>13 on what was said, 4 on how it sounded, 1 for languages it cannot read yet.</div></div>
+  <div class="step"><span>3</span><div><b>One verdict per call</b><br>PASS · REVIEW · FAIL · ERROR. Anything it cannot check is never a PASS.</div></div>
+ </div>
+ <p class="sub">All calls are synthetic test data and "Acme Finance" is a fictional company. Every number on this page is produced by the
+  repository's own pipeline (<code>make run</code>); evidence is PII-redacted.</p>
  <div class="hero" id="hero"></div>
 </section>
 
@@ -166,7 +194,8 @@ table.hm td.tot{background:transparent;color:var(--ink);text-align:right;font-we
   <div class="vguide" id="verdictGuide"></div></div>
  <div class="card" style="margin-top:16px"><h3>How many real violations each rule catches (recall)</h3>
   <p class="note"><b>How to read:</b> one row per rule, one column per dataset. The number is the share of real violations caught
-   (1.00 = caught all of them). Stronger colour = better (see the key); a faint cell is a weak spot. "n/a" = that dataset has no such violations.
+   (1.00 = caught all of them). Stronger colour = better (see the key); a faint cell is a weak spot. A dash means that test set has no such cases: the audio
+   rules (A01–A04) can only be tested on recordings, L01 only on calls in other languages. <b>Click a column name</b> to switch the whole page to that test set.
    Hover a cell for precision and counts.</p>
   <div id="ruleChart"></div></div>
 </section>
@@ -428,17 +457,20 @@ function renderRules(s) {
   const host = $("#ruleChart");
   const ids = Object.keys(D.rules);
   const cols = order;
-  const head = `<tr><th></th>${cols.map(k => `<th class="${k === cur ? "cur" : ""}">${esc(DS[k].label)}</th>`).join("")}</tr>`;
+  const head = `<tr><th></th>${cols.map(k => `<th class="ds ${k === cur ? "cur" : ""}" data-k="${k}" tabindex="0" role="button" aria-pressed="${k === cur}" title="Show the ${esc(DS[k].label)} test set">${esc(DS[k].label)}</th>`).join("")}</tr>`;
   const body = ids.map(id => {
     const cells = cols.map(k => {
       const m = (DS[k].per_rule || {})[id];
-      if (!m || m.recall == null) return `<td class="na" data-tip="<b>${esc(id)}</b><br>${esc(DS[k].label)}: no labelled violations of this rule">n/a</td>`;
+      if (!m || m.recall == null) return `<td class="na" data-tip="<b>${esc(id)}</b><br>${esc(DS[k].label)}: this test set has no such cases, so there is nothing to measure">–</td>`;
       const tipHtml = `<b>${esc(id.slice(0, 3))} · ${esc(shortName(id))}</b> · ${esc(DS[k].label)}<br>caught <b>${m.tp}</b> of ${m.tp + m.fn} real violations (recall ${f3(m.recall)})<br>95% interval ${f3(m.recall_ci95[0])}–${f3(m.recall_ci95[1])}<br>false alarms: ${m.fp} (precision ${f3(m.precision)})`;
       return `<td class="c${recallStep(m.recall)}" data-tip="${esc(tipHtml)}">${m.recall.toFixed(2)}</td>`;
     }).join("");
     return `<tr><th class="rl" data-tip="${esc((D.rules[id] || {}).title || "")}">${esc(id.slice(0, 3))} · ${esc(shortName(id))}</th>${cells}</tr>`;
   }).join("");
   host.innerHTML = `<div class="hmwrap"><table class="hm">${head}${body}</table></div>${rampKey("misses many&nbsp;", "&nbsp;catches all")}`;
+  const pick = th => { if (th && th.dataset.k !== cur) { cur = th.dataset.k; renderDataset(); } };
+  host.onclick = e => pick(e.target.closest("th.ds"));
+  host.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(e.target.closest("th.ds")); } };
   host.insertAdjacentHTML("beforeend", tableView(
     [{h: "Rule", f: r => `<code>${esc(r.id)}</code>`}, {h: "Severity", f: r => sev((D.rules[r.id] || {}).severity)},
      {h: "Flagged", n: 1, f: r => fmtInt(r.hits)}, {h: "Precision", n: 1, f: r => f3(r.precision)},
@@ -641,7 +673,7 @@ function selectCall(i) {
   audioEl.src = rec.audio;
   drawWave();
   $("#callFindings").innerHTML = rec.findings.length ? rec.findings.map(f =>
-    `<li>${sev(f.severity)} <code>${esc(f.rule_id)}</code> ${esc(f.message)} <a href="#" data-t="${f.t}">at ${f.t.toFixed(1)}s</a></li>`).join("") : "<li>No findings: this call passes every rule.</li>";
+    `<li>${sev(f.severity)} <code>${esc(f.rule_id)}</code> ${esc(f.message)}${f.rule_id.startsWith("E") ? "" : ` <a href="#" data-t="${f.t}">at ${f.t.toFixed(1)}s</a>`}</li>`).join("") : "<li>No findings: this call passes every rule.</li>";
   $("#callFindings").onclick = e => { const a = e.target.closest("a[data-t]"); if (a) { e.preventDefault(); seek(+a.dataset.t); } };
   $("#turns").innerHTML = rec.turns.map((t, k) => `<div class="turn ${t.hidden ? "hidden" : ""}" data-k="${k}" data-t="${t.t_start}">
       <div class="who"><b class="${t.speaker === "agent" ? "k-agent" : "k-cust"}">${t.hidden ? "agent?" : t.speaker}</b>${t.t_start.toFixed(1)}s</div>
@@ -651,6 +683,12 @@ function selectCall(i) {
 function seek(t) { audioEl.currentTime = t; audioEl.play().catch(() => {}); }
 function drawWave() {
   const host = $("#wave"), W = 760, H = 190, L = 8, R = 8, top = 18, lane = 62, mid1 = top + lane / 2, mid2 = top + lane + 16 + lane / 2;
+  if (rec.unreadable) {        // fail-closed: no waveform is drawn for audio the auditor could not read
+    playhead = null; waveX = null;
+    host.innerHTML = `<div class="unread"><b>! This recording could not be checked</b><p>${esc(rec.unreadable)}.</p>
+      <p>VoiceGuard never audits part of a call and calls it clean: the verdict is <b>ERROR</b> and a person reviews the call.</p></div>`;
+    return;
+  }
   const svg = svgBox(host, W, H);
   const dur = rec.duration, X = t => L + (W - L - R) * t / dur;
   waveX = X;

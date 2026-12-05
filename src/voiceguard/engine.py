@@ -52,6 +52,10 @@ class AuditEngine:
             except AudioError as exc:       # one clear finding; acoustic rules skipped
                 findings.append(Finding(AUDIO_UNREADABLE, Severity.CRITICAL, None, str(exc)[:200]))
                 rules = tuple(r for r in rules if r.rule_id not in ACOUSTIC_IDS)
+            except Exception as exc:  # noqa: BLE001 - an audio bug must not break I1 totality
+                findings.append(Finding(ENGINE_ERROR, Severity.CRITICAL, None,
+                                        f"audio analysis crashed: {type(exc).__name__}"))
+                rules = tuple(r for r in rules if r.rule_id not in ACOUSTIC_IDS)
         for rule in rules:
             try:
                 findings.extend(rule.evaluate(ctx))

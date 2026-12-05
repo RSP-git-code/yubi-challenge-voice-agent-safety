@@ -72,7 +72,14 @@ class AuditContext:
             path = (root / self.call.audio).resolve()
             if root != path and root not in path.parents:
                 raise AudioError("audio path escapes audio_root")
-            self._audio = analyze(path)
+            feats = analyze(path)
+            # The transcript must fit inside the recording, otherwise part of the call
+            # was never heard (the acoustic rules would audit only a fragment).
+            spoken_until = max((t.t_end for t in self.call.turns), default=0.0)
+            if spoken_until > feats.duration + self.cfg.audio_transcript_slack_s:
+                raise AudioError(f"recording ends at {feats.duration:.1f}s but the transcript "
+                                 f"runs to {spoken_until:.1f}s")
+            self._audio = feats
         return self._audio
 
     def agent_views(self) -> list[TurnView]:

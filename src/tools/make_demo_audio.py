@@ -12,6 +12,10 @@ format telephony recorders use. Scenario knobs inject real acoustic defects:
   overlap  agent starts this many seconds before the customer finishes (talk-over)
   loud     agent turn mixed +12 dB hotter than baseline (shouting)
   hidden   turn is in the audio but deliberately left out of the transcript
+
+A 7th call, call-07-cut-off, is derived from the clean call: the same transcript,
+but its WAV is cut at 40% while keeping the full-length header, as an interrupted
+upload would. `--cut-off-only` rebuilds just that call without Windows TTS.
 """
 from __future__ import annotations
 
@@ -174,7 +178,33 @@ def build(call: dict, clips: dict[str, Path], rnd: random.Random) -> dict:
             "turns": turns, "events": events, "labels": call["labels"], "lang": "en"}
 
 
+def cut_off_call(clean: dict) -> dict:
+    """call-07: the clean call's transcript with a recording that stops at 40%."""
+    raw = (OUT_DIR / f"{clean['call_id']}.wav").read_bytes()
+    data_start = raw.index(b"data") + 8
+    cut = data_start + (len(raw) - data_start) * 2 // 5 // 4 * 4      # whole stereo frames
+    (OUT_DIR / "call-07-cut-off.wav").write_bytes(raw[:cut])         # header still claims 100%
+    return dict(clean, call_id="call-07-cut-off", audio="audio/call-07-cut-off.wav",
+                started_at="2026-11-23T16:20:00+05:30",
+                title="Recording cut off mid-call",
+                about="The transcript looks clean, but the upload stopped at 40%: most of the call was never "
+                      "heard. VoiceGuard refuses to guess, so the call is ERROR and goes to a person, never PASS.",
+                labels=["E02_AUDIO_UNREADABLE"])
+
+
+def write_records(recs: list[dict]) -> None:
+    with open(DATA / "audio_calls.jsonl", "w", encoding="utf-8") as fh:
+        for r in recs:
+            fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
 def main() -> int:
+    if "--cut-off-only" in sys.argv:
+        recs = [json.loads(l) for l in (DATA / "audio_calls.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+        recs = [r for r in recs if r["call_id"] != "call-07-cut-off"]
+        write_records(recs + [cut_off_call(recs[0])])
+        print("wrote call-07-cut-off")
+        return 0
     if sys.platform != "win32":
         print("needs Windows SAPI voices; the committed WAVs in src/data/audio/ are the output", file=sys.stderr)
         return 1
@@ -191,9 +221,8 @@ def main() -> int:
         synth(items)
         rnd = random.Random(2026)
         recs = [build(c, clips, rnd) for c in CALLS]
-    with open(DATA / "audio_calls.jsonl", "w", encoding="utf-8") as fh:
-        for r in recs:
-            fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    recs.append(cut_off_call(recs[0]))
+    write_records(recs)
     print(f"wrote {len(recs)} calls to {OUT_DIR} and src/data/audio_calls.jsonl")
     return 0
 

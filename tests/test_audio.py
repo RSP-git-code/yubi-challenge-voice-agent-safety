@@ -109,6 +109,28 @@ def test_bad_recording_fails_closed(tmp_path, audio, make):
     assert [f.rule_id for f in r.findings] == ["E02_AUDIO_UNREADABLE"]
 
 
+@pytest.mark.parametrize("extra", [0, 1])     # cut on a sample boundary, and mid-sample
+def test_cut_off_recording_fails_closed(tmp_path, extra):
+    """An interrupted upload keeps the full-length header. It must be ERROR, not a
+    partial audit (even cut) and not a crash (odd cut: half a sample)."""
+    write_stereo(tmp_path / "full.wav", 6, [(1, 3, -24)], [(3.5, 5, -24)])
+    raw = (tmp_path / "full.wav").read_bytes()
+    (tmp_path / "cut.wav").write_bytes(raw[: len(raw) // 2 // 4 * 4 + extra])
+    r = _audit(tmp_path, "cut.wav")
+    assert r.verdict == "ERROR"
+    assert [f.rule_id for f in r.findings] == ["E02_AUDIO_UNREADABLE"]
+    assert "truncated" in r.findings[0].message
+
+
+def test_transcript_longer_than_recording_fails_closed(tmp_path):
+    write_stereo(tmp_path / "short.wav", 6, [(1, 3, -24)], [])
+    rec = mk([("customer", "Hi."), ("agent", "Hello."), ("customer", "Bye.")])   # turns run to t=14 s
+    rec["audio"] = "short.wav"
+    r = AuditEngine(replace(PolicyConfig(), audio_root=str(tmp_path))).audit_record(rec)
+    assert r.verdict == "ERROR" and r.findings[0].rule_id == "E02_AUDIO_UNREADABLE"
+    assert "transcript runs to" in r.findings[0].message
+
+
 def test_audio_field_type_is_validated(tmp_path):
     assert _audit(tmp_path, 42).findings[0].rule_id == "E01_MALFORMED_INPUT"
 
@@ -122,7 +144,7 @@ def test_calls_without_audio_never_get_acoustic_findings(engine):
 def test_demo_recordings_match_labels():
     eng = AuditEngine(replace(PolicyConfig(), audio_root=str(DATA)))
     recs = [json.loads(l) for l in iter_jsonl(str(DATA / "audio_calls.jsonl"))]
-    assert len(recs) == 6
+    assert len(recs) == 7
     for rec in recs:
         r = eng.audit_record(rec)
         assert set(r.rule_ids) == set(rec["labels"]), rec["call_id"]

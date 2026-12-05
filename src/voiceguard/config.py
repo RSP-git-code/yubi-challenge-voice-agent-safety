@@ -43,6 +43,8 @@ class PolicyConfig:
     talkover_min_overlap_s: float = 0.6
     shout_over_median_db: float = 8.0
     untranscribed_min_s: float = 1.5
+    # transcript may end at most this long after the recording (else: truncated audio => ERROR)
+    audio_transcript_slack_s: float = 1.0
 
     @classmethod
     def load(cls, path: str | Path | None) -> "PolicyConfig":

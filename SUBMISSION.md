@@ -29,8 +29,8 @@ A static dashboard on GitHub Pages, rebuilt by CI: recall heatmaps, agent × rul
 - Precompiled regexes, back-pressured process pool, zero runtime dependencies.
 
 ## 5. Invariants, Concurrency & Edge Conditions
-Property-tested (Hypothesis) and unit-tested (140 tests):
-- **I1 Totality**, **I2 Fail-closed** (malformed input, crashing rule, missing/corrupt audio or a path escaping `audio_root` → `ERROR`), **I3 Monotone**, **I4 Deterministic under concurrency** (serial = parallel, audio included), **I5 No raw PII** (also for Hindi-spoken card numbers).
+Property-tested (Hypothesis) and unit-tested (143 tests):
+- **I1 Totality**, **I2 Fail-closed** (malformed input, crashing rule, missing/corrupt/truncated audio, path escape → `ERROR`), **I3 Monotone**, **I4 Deterministic under concurrency** (serial = parallel, audio included), **I5 No raw PII** (also for Hindi-spoken card numbers).
 - **I6 Language isolation:** English-only calls get identical findings with the multilingual layer on or off.
 
 Edge cases: calling-hour boundaries, UTC offsets, polite "bataiye **na**", conditional threats, honest "main insaan nahi hoon", uniformly loud agents, turn-taking vs interruption.
@@ -43,7 +43,7 @@ Environment: Docker, Python 3.12.8, 8 vCPU WSL2.
 | 1 worker | 1,351 | 117M |
 | 7 workers | 4,166 | 360M |
 
-`make run` (build, 140 tests, demo) takes **109 s**. Multilingual turns cost ~2× English; audio DSP ~70 ms/recording.
+`make run` (build, 143 tests, demo) takes **109 s**. Multilingual turns cost ~2× English; audio DSP ~70 ms/recording.
 
 | Synthetic labelled set | Precision | Recall |
 |---|---|---|
@@ -51,7 +51,7 @@ Environment: Docker, Python 3.12.8, 8 vCPU WSL2.
 | multilingual holdout (2.5k; EN/Hinglish/Hindi, language-ID 100%) | 1.00 | 1.00 |
 | Hinglish holdout, **first run** | 0.868 | 0.966 |
 | adversarial: before → after multilingual | 1.00 | 0.73 → **0.83** |
-| 6 recorded calls (TTS voices) | 1.00 | 1.00 |
+| 6 TTS-voiced recordings; a 7th, cut off, → `ERROR` | 1.00 | 1.00 |
 
 Template data makes 1.00 mean "no regression", not real-world accuracy. The adversarial set is never tuned against. The ranking surfaces both planted drifting agents (≈1.8× violation rate), and only them.
 
@@ -62,5 +62,6 @@ Template data makes 1.00 mean "no regression", not real-world accuracy. The adve
 ## 8. AI Assistance Audit Log
 **Tool:** Claude (Anthropic) for design, code, tests, dashboard and documentation drafts. Every change was reviewed.
 - **Negation scope:** generated `negated()` stopped only at sentences, so "If you don't pay, we will inform your employer" counted as negated (R06 recall **0.52**). Fix: clause boundaries plus a regression test.
-- **Multilingual layer:** the first holdout run exposed English look-back negation applied inside Hindi sentences ("risk-free **nahi** hote" flagged; R07 precision 0.17) and unmodelled light verbs ("ignore **kar** do"). AI also listed "the" (Hindi past tense) as a Hinglish marker; the language-ID test caught it.
-- **Performance:** profiling found `functools.cached_property` (locks per access on 3.11) as the hotspot; slotted views made the audit **2.2× faster** (same-machine A/B).
+- **Multilingual layer:** the first holdout run exposed English look-back negation applied inside Hindi sentences ("risk-free **nahi** hote" flagged; R07 precision 0.17) and unmodelled light verbs ("ignore **kar** do").
+- **Audio reader:** a cut-off upload keeps its full-length header; the generated reader silently audited the fragment, or crashed on a half sample (breaking I1). Fix: length checks → `ERROR`, regression tests.
+- **Performance:** `functools.cached_property` locks per access (3.11); slotted views: **2.2× faster**.
